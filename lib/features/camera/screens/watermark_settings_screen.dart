@@ -1,5 +1,7 @@
-
+import 'dart:async';
 import 'dart:io';
+
+import 'package:intl/intl.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
@@ -40,6 +42,9 @@ class _WatermarkSettingsScreenState
 
   bool _saving = false;
 
+  DateTime _fechaHoraVistaPrevia = DateTime.now();
+  Timer? _timerVistaPrevia;
+
   final List<Color> _colors = [
     Colors.white,
     Colors.black,
@@ -77,12 +82,61 @@ class _WatermarkSettingsScreenState
         TextEditingController(text: _settings.sequencePrefix);
     _sequenceSuffixController =
         TextEditingController(text: _settings.sequenceSuffix);
+
+    // Actualizar la fecha y hora de la vista previa cada segundo.
+    _timerVistaPrevia = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) {
+        if (!mounted) return;
+
+        setState(() {
+          _fechaHoraVistaPrevia = DateTime.now();
+        });
+      },
+    );
   }
 
   void _update(WatermarkSettings updated) {
     setState(() {
       _settings = updated;
     });
+  }
+
+  DateTime _obtenerFechaHoraActual() {
+    return _settings.timeZone == 'UTC'
+        ? _fechaHoraVistaPrevia.toUtc()
+        : _fechaHoraVistaPrevia;
+  }
+
+  String _formatearFechaPreview(String formato) {
+    final fecha = _obtenerFechaHoraActual();
+
+    if (formato == 'timestamp') {
+      const meses = [
+        'ene.',
+        'feb.',
+        'mar.',
+        'abr.',
+        'may.',
+        'jun.',
+        'jul.',
+        'ago.',
+        'sep.',
+        'oct.',
+        'nov.',
+        'dic.',
+      ];
+
+      return '${fecha.day} ${meses[fecha.month - 1]} ${fecha.year}';
+    }
+
+    return DateFormat(formato).format(fecha);
+  }
+
+  String _formatearHoraPreview(String formato) {
+    return DateFormat(formato).format(
+      _obtenerFechaHoraActual(),
+    );
   }
 
   Future<void> _openContentOrder() async {
@@ -357,7 +411,8 @@ class _WatermarkSettingsScreenState
           ? 'Velocidad: 0 km/h'
           : null,
       'dateTime': _settings.showDateTime
-          ? '15/11/2026 14:30:45'
+          ? '${_formatearFechaPreview(_settings.dateFormat)} '
+              '${_formatearHoraPreview(_settings.timeFormat)}'
           : null,
       'compass': _settings.showCompass
           ? 'Orientación: NE'
@@ -624,26 +679,26 @@ class _WatermarkSettingsScreenState
         _dropdown<String>(
           label: 'Formato de fecha',
           value: _settings.dateFormat,
-          items: const [
+          items: [
             DropdownMenuItem(
               value: 'timestamp',
-              child: Text('13 dic. 2026'),
+              child: Text(_formatearFechaPreview('timestamp')),
             ),
             DropdownMenuItem(
               value: 'dd/MM/yyyy',
-              child: Text('15/11/2026'),
+              child: Text(_formatearFechaPreview('dd/MM/yyyy')),
             ),
             DropdownMenuItem(
               value: 'MM/dd/yyyy',
-              child: Text('11/15/2026'),
+              child: Text(_formatearFechaPreview('MM/dd/yyyy')),
             ),
             DropdownMenuItem(
               value: 'yyyy-MM-dd',
-              child: Text('2026-11-15'),
+              child: Text(_formatearFechaPreview('yyyy-MM-dd')),
             ),
             DropdownMenuItem(
               value: 'dd-MM-yyyy',
-              child: Text('15-11-2026'),
+              child: Text(_formatearFechaPreview('dd-MM-yyyy')),
             ),
           ],
           onChanged: (v) {
@@ -656,22 +711,30 @@ class _WatermarkSettingsScreenState
         _dropdown<String>(
           label: 'Formato de hora',
           value: _settings.timeFormat,
-          items: const [
+          items: [
             DropdownMenuItem(
               value: 'HH:mm:ss',
-              child: Text('24 horas (14:30:45)'),
+              child: Text(
+                '24 horas (${_formatearHoraPreview('HH:mm:ss')})',
+              ),
             ),
             DropdownMenuItem(
               value: 'hh:mm:ss a',
-              child: Text('12 horas (02:30:45 PM)'),
+              child: Text(
+                '12 horas (${_formatearHoraPreview('hh:mm:ss a')})',
+              ),
             ),
             DropdownMenuItem(
               value: 'HH:mm',
-              child: Text('24 horas (14:30)'),
+              child: Text(
+                '24 horas (${_formatearHoraPreview('HH:mm')})',
+              ),
             ),
             DropdownMenuItem(
               value: 'hh:mm a',
-              child: Text('12 horas (02:30 PM)'),
+              child: Text(
+                '12 horas (${_formatearHoraPreview('hh:mm a')})',
+              ),
             ),
           ],
           onChanged: (v) {
@@ -1384,12 +1447,15 @@ class _WatermarkSettingsScreenState
 
   @override
   void dispose() {
+    _timerVistaPrevia?.cancel();
+
     _customTextController.dispose();
     _labelController.dispose();
     _noteController.dispose();
     _sequenceStartController.dispose();
     _sequencePrefixController.dispose();
     _sequenceSuffixController.dispose();
+
     super.dispose();
   }
 
