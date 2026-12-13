@@ -571,7 +571,39 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   // GALERÍA INTERNA
   // ---------------------------------------------------------
 
-  void _eliminarFotografia(int indice) {
+  Future<void> _eliminarFotografia(int indice) async {
+    if (indice < 0 || indice >= _fotografias.length) {
+      return;
+    }
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Eliminar fotografía'),
+        content: const Text(
+          '¿Estás seguro de que deseas eliminar esta fotografía?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop(false);
+            },
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop(true);
+            },
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true || !mounted) {
+      return;
+    }
+
     if (indice < 0 || indice >= _fotografias.length) {
       return;
     }
@@ -1387,7 +1419,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 class PhotoPreviewScreen extends StatefulWidget {
   final List<XFile> fotografias;
   final int indiceInicial;
-  final Function(int) onEliminar;
+  final Future<void> Function(int) onEliminar;
 
   const PhotoPreviewScreen({
     super.key,
@@ -1418,13 +1450,17 @@ class _PhotoPreviewScreenState
     );
   }
 
-  void _eliminarActual() {
+  Future<void> _eliminarActual() async {
     if (widget.fotografias.isEmpty) {
       Navigator.of(context).pop();
       return;
     }
 
-    widget.onEliminar(_indiceActual);
+    await widget.onEliminar(_indiceActual);
+
+    if (!mounted) {
+      return;
+    }
 
     if (widget.fotografias.isEmpty) {
       Navigator.of(context).pop();
@@ -1432,10 +1468,8 @@ class _PhotoPreviewScreenState
     }
 
     setState(() {
-      if (_indiceActual >=
-          widget.fotografias.length) {
-        _indiceActual =
-            widget.fotografias.length - 1;
+      if (_indiceActual >= widget.fotografias.length) {
+        _indiceActual = widget.fotografias.length - 1;
       }
     });
 
