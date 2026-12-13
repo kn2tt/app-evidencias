@@ -973,94 +973,112 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   // INTERFAZ PRINCIPAL
   // ---------------------------------------------------------
 
-  
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onVerticalDragEnd: _gestionarDeslizamientoVertical,
-        child: Column(
-          children: [
-            // ÁREA DE LA CÁMARA
-            Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _construirVistaCamara(),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isLandscape =
+              constraints.maxWidth > constraints.maxHeight;
 
-                  if (!_inicializando && _error == null)
-                    Positioned(
-                      top: 12,
-                      left: 20,
-                      right: 20,
-                      child: SafeArea(
-                        bottom: false,
-                        child: Row(
-                          children: [
-                            _botonSuperior(
-                              icono: Icons.arrow_back,
-                              onTap: () =>
-                                  Navigator.of(context).maybePop(),
-                            ),
-                            const Spacer(),
-                            _botonSuperior(
-                              icono: _modoFlash == FlashMode.off
-                                  ? Icons.flash_off
-                                  : _modoFlash == FlashMode.auto
-                                      ? Icons.flash_auto
-                                      : Icons.flash_on,
-                              onTap: _cambiarFlash,
-                            ),
-                            const SizedBox(width: 10),
-                            _botonSuperior(
-                              icono: Icons.flip_camera_android,
-                              onTap: _cambiarCamara,
-                            ),
-                            const SizedBox(width: 10),
-                            _botonSuperior(
-                              icono: Icons.tune,
-                              onTap: _abrirConfiguracionMarcaAgua,
-                            ),
-                            const SizedBox(width: 10),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(
-                                  alpha: 0.45,
+          if (isLandscape) {
+            return Row(
+              children: [
+                // CÁMARA: ocupa todo el espacio disponible.
+                Expanded(
+                  child: _construirVistaCamara(),
+                ),
+
+                // CONTROLES: columna lateral derecha.
+                _construirControlesCamaraHorizontal(),
+              ],
+            );
+          }
+
+          // DISTRIBUCIÓN VERTICAL ORIGINAL.
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onVerticalDragEnd: _gestionarDeslizamientoVertical,
+            child: Column(
+              children: [
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _construirVistaCamara(),
+
+                      if (!_inicializando && _error == null)
+                        Positioned(
+                          top: 12,
+                          left: 20,
+                          right: 20,
+                          child: SafeArea(
+                            bottom: false,
+                            child: Row(
+                              children: [
+                                _botonSuperior(
+                                  icono: Icons.arrow_back,
+                                  onTap: () =>
+                                      Navigator.of(context).maybePop(),
                                 ),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                '${_fotografias.length} fotografías',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                                const Spacer(),
+                                _botonSuperior(
+                                  icono: _modoFlash == FlashMode.off
+                                      ? Icons.flash_off
+                                      : _modoFlash == FlashMode.auto
+                                          ? Icons.flash_auto
+                                          : Icons.flash_on,
+                                  onTap: _cambiarFlash,
                                 ),
-                              ),
+                                const SizedBox(width: 10),
+                                _botonSuperior(
+                                  icono: Icons.flip_camera_android,
+                                  onTap: _cambiarCamara,
+                                ),
+                                const SizedBox(width: 10),
+                                _botonSuperior(
+                                  icono: Icons.tune,
+                                  onTap: _abrirConfiguracionMarcaAgua,
+                                ),
+                                const SizedBox(width: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    '${_fotografias.length} fotografías',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+                    ],
+                  ),
+                ),
 
-            // FRANJA NEGRA INDEPENDIENTE DE LA CÁMARA
-            if (!_inicializando && _error == null)
-              _construirControlesCamara(),
-          ],
-        ),
+                if (!_inicializando && _error == null)
+                  _construirControlesCamara(),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
-
 
   // ---------------------------------------------------------
   // BOTONES SUPERIORES
@@ -1156,8 +1174,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final previewSize =
-            controller.value.previewSize;
+        final previewSize = controller.value.previewSize;
 
         if (previewSize == null) {
           return const Center(
@@ -1167,8 +1184,25 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           );
         }
 
-        final cameraWidth = previewSize.height;
-        final cameraHeight = previewSize.width;
+        // Adaptar las dimensiones reales a la orientación del dispositivo.
+        final isLandscape =
+            constraints.maxWidth > constraints.maxHeight;
+
+        final cameraWidth = isLandscape
+            ? previewSize.width
+            : previewSize.height;
+
+        final cameraHeight = isLandscape
+            ? previewSize.height
+            : previewSize.width;
+
+        // Calcular la escala necesaria para cubrir todo el espacio.
+        final scaleX = constraints.maxWidth / cameraWidth;
+        final scaleY = constraints.maxHeight / cameraHeight;
+
+        final previewScale = (scaleX > scaleY ? scaleX : scaleY)
+            .clamp(0.25, 1.0)
+            .toDouble();
 
         return SizedBox.expand(
           child: Stack(
@@ -1178,7 +1212,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                 child: Container(
                   color: Colors.black,
                   child: FittedBox(
-                    fit: BoxFit.contain,
+                    fit: BoxFit.cover,
                     alignment: Alignment.center,
                     child: SizedBox(
                       width: cameraWidth,
@@ -1190,15 +1224,11 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
               ),
 
               _construirMapaPreview(
-                scale: (constraints.maxWidth / cameraWidth)
-                    .clamp(0.25, 1.0)
-                    .toDouble(),
+                scale: previewScale,
               ),
 
               _construirMarcaAguaPreview(
-                scale: (constraints.maxWidth / cameraWidth)
-                    .clamp(0.25, 1.0)
-                    .toDouble(),
+                scale: previewScale,
               ),
             ],
           ),
@@ -1407,6 +1437,114 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _construirControlesCamaraHorizontal() {
+    return Container(
+      width: 104,
+      color: Colors.black,
+      padding: const EdgeInsets.symmetric(
+        vertical: 10,
+        horizontal: 8,
+      ),
+      child: SafeArea(
+        left: false,
+        top: true,
+        bottom: true,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            // VOLVER
+            _botonSuperior(
+              icono: Icons.arrow_back,
+              onTap: () => Navigator.of(context).maybePop(),
+            ),
+
+            // FLASH
+            _botonSuperior(
+              icono: _modoFlash == FlashMode.off
+                  ? Icons.flash_off
+                  : _modoFlash == FlashMode.auto
+                      ? Icons.flash_auto
+                      : Icons.flash_on,
+              onTap: _cambiarFlash,
+            ),
+
+            // CAMBIAR CÁMARA
+            _botonSuperior(
+              icono: Icons.flip_camera_android,
+              onTap: _cambiarCamara,
+            ),
+
+            // CONFIGURACIÓN
+            _botonSuperior(
+              icono: Icons.tune,
+              onTap: _abrirConfiguracionMarcaAgua,
+            ),
+
+            // CONTADOR DE FOTOGRAFÍAS
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '${_fotografias.length}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+
+            // CAPTURAR FOTOGRAFÍA
+            GestureDetector(
+              onTap: _capturando ? null : _tomarFotografia,
+              child: Container(
+                width: 68,
+                height: 68,
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.25),
+                  border: Border.all(
+                    color: Colors.white,
+                    width: 3,
+                  ),
+                ),
+                child: Container(
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white,
+                  ),
+                  child: Center(
+                    child: _capturando
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppTheme.primaryColor,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.camera_alt,
+                            size: 27,
+                            color: AppTheme.primaryColor,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
