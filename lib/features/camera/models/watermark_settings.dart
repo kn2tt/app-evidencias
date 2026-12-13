@@ -79,7 +79,7 @@ class WatermarkSettings {
 
   const WatermarkSettings({
     this.showDateTime = true,
-    this.dateFormat = 'dd/MM/yyyy',
+    this.dateFormat = 'timestamp',
     this.timeFormat = 'HH:mm:ss',
     this.timeZone = 'local',
 
@@ -89,7 +89,7 @@ class WatermarkSettings {
     this.showAccuracy = false,
     this.showSpeed = false,
     this.showCompass = false,
-    this.coordinatesFormat = 'decimal',
+    this.coordinatesFormat = 'decimal_cardinal',
     this.addressFormat = 'full',
 
     this.showMap = false,
@@ -386,7 +386,7 @@ class WatermarkSettings {
 
     return WatermarkSettings(
       showDateTime: readBool('showDateTime', true),
-      dateFormat: readString('dateFormat', 'dd/MM/yyyy'),
+      dateFormat: readString('dateFormat', 'timestamp'),
       timeFormat: readString('timeFormat', 'HH:mm:ss'),
       timeZone: readString('timeZone', 'local'),
 
@@ -396,7 +396,10 @@ class WatermarkSettings {
       showAccuracy: readBool('showAccuracy', false),
       showSpeed: readBool('showSpeed', false),
       showCompass: readBool('showCompass', false),
-      coordinatesFormat: readString('coordinatesFormat', 'decimal'),
+      coordinatesFormat: readString(
+        'coordinatesFormat',
+        'decimal_cardinal',
+      ),
       addressFormat: readString('addressFormat', 'full'),
 
       showMap: readBool('showMap', false),

@@ -179,7 +179,10 @@ class WatermarkComposerService {
           ? DateTime.now().toUtc()
           : DateTime.now();
 
-      final date = DateFormat(settings.dateFormat).format(now);
+      final date = settings.dateFormat == 'timestamp'
+          ? _formatTimestampDate(now)
+          : DateFormat(settings.dateFormat).format(now);
+
       final time = DateFormat(settings.timeFormat).format(now);
 
       values['dateTime'] = '$date $time';
@@ -213,12 +216,24 @@ class WatermarkComposerService {
     }
 
     if (settings.showCoordinates && location != null) {
-      values['coordinates'] =
-          settings.coordinatesFormat == 'dms'
-              ? '${_toDms(location.latitude, true)}, '
-                  '${_toDms(location.longitude, false)}'
-              : '${location.latitude.toStringAsFixed(6)}, '
-                  '${location.longitude.toStringAsFixed(6)}';
+      switch (settings.coordinatesFormat) {
+        case 'decimal_cardinal':
+          values['coordinates'] =
+              '${_toDecimalCardinal(location.latitude, true)} '
+              '${_toDecimalCardinal(location.longitude, false)}';
+          break;
+
+        case 'dms':
+          values['coordinates'] =
+              '${_toDms(location.latitude, true)}, '
+              '${_toDms(location.longitude, false)}';
+          break;
+
+        default:
+          values['coordinates'] =
+              '${location.latitude.toStringAsFixed(6)}, '
+              '${location.longitude.toStringAsFixed(6)}';
+      }
     }
 
     if (settings.showAltitude && location != null) {
@@ -632,6 +647,33 @@ class WatermarkComposerService {
       logo?.dispose();
       codec.dispose();
     }
+  }
+
+  String _formatTimestampDate(DateTime date) {
+    const months = [
+      'ene.',
+      'feb.',
+      'mar.',
+      'abr.',
+      'may.',
+      'jun.',
+      'jul.',
+      'ago.',
+      'sep.',
+      'oct.',
+      'nov.',
+      'dic.',
+    ];
+
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  String _toDecimalCardinal(double coordinate, bool latitude) {
+    final direction = latitude
+        ? (coordinate >= 0 ? 'N' : 'S')
+        : (coordinate >= 0 ? 'E' : 'W');
+
+    return '${coordinate.abs().toStringAsFixed(4)}°$direction';
   }
 
   String _toDms(double coordinate, bool latitude) {

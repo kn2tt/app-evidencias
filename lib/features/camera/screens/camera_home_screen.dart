@@ -54,9 +54,10 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
   LocationData? _ubicacionActual;
 
-  bool _obteniendoUbicacion = false;
-
   StreamSubscription<CompassEvent>? _suscripcionBrujula;
+  StreamSubscription<LocationData>? _suscripcionUbicacion;
+
+  bool _iniciandoSeguimientoUbicacion = false;
 
   double? _rumboActual;
 
@@ -95,7 +96,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       _configurarBrujula();
 
       if (_requiereUbicacion) {
-        _actualizarUbicacionPreview();
+        _iniciarSeguimientoUbicacion();
       }
     } catch (_) {
       // Se mantienen los valores predeterminados.
@@ -135,8 +136,12 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       _configurarBrujula();
 
       if (_requiereUbicacion) {
-        _actualizarUbicacionPreview();
+        await _iniciarSeguimientoUbicacion();
       } else {
+        await _detenerSeguimientoUbicacion();
+
+        if (!mounted) return;
+
         setState(() {
           _ubicacionActual = null;
         });
@@ -168,28 +173,62 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         _watermarkSettings.showMap;
   }
 
-  Future<void> _actualizarUbicacionPreview() async {
-    if (_obteniendoUbicacion || !_requiereUbicacion) {
+  Future<void> _iniciarSeguimientoUbicacion() async {
+    if (!_requiereUbicacion ||
+        _suscripcionUbicacion != null ||
+        _iniciandoSeguimientoUbicacion) {
       return;
     }
 
-    _obteniendoUbicacion = true;
+    _iniciandoSeguimientoUbicacion = true;
 
     try {
-      final ubicacion =
-          await _locationService.getCurrentLocation();
+      // Obtener una posición inicial al abrir la cámara.
+      try {
+        final ubicacionInicial =
+            await _locationService.getCurrentLocation();
 
-      if (!mounted) return;
+        if (!mounted || !_requiereUbicacion) return;
 
-      setState(() {
-        _ubicacionActual = ubicacion;
-        _mapTileError = false;
-      });
+        setState(() {
+          _ubicacionActual = ubicacionInicial;
+          _mapTileError = false;
+        });
+      } catch (_) {
+        // Se intentará continuar mediante el seguimiento GPS.
+      }
+
+      if (!mounted || !_requiereUbicacion) return;
+
+      final flujo =
+          await _locationService.getLocationStream();
+
+      if (!mounted || !_requiereUbicacion) return;
+
+      _suscripcionUbicacion = flujo.listen(
+        (ubicacion) {
+          if (!mounted || !_requiereUbicacion) return;
+
+          setState(() {
+            _ubicacionActual = ubicacion;
+            _mapTileError = false;
+          });
+        },
+        onError: (error) {
+          // La cámara continúa funcionando aunque falle el GPS.
+        },
+      );
     } catch (_) {
-      // La cámara continúa funcionando sin datos GPS.
+      // La cámara continúa funcionando sin seguimiento GPS.
     } finally {
-      _obteniendoUbicacion = false;
+      _iniciandoSeguimientoUbicacion = false;
     }
+  }
+
+
+  Future<void> _detenerSeguimientoUbicacion() async {
+    await _suscripcionUbicacion?.cancel();
+    _suscripcionUbicacion = null;
   }
 
   // ---------------------------------------------------------
@@ -340,7 +379,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       if (_requiereUbicacion) {
         try {
           ubicacion =
-              await _locationService.getCurrentLocation();
+              await _locationService.getCurrentLocation(
+            actualizarDireccion: false,
+          );
 
           if (mounted) {
             setState(() {
@@ -887,6 +928,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
     _relojTimer?.cancel();
     _controller?.dispose();
     _suscripcionBrujula?.cancel();
+    _suscripcionUbicacion?.cancel();
 
     SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.edgeToEdge,

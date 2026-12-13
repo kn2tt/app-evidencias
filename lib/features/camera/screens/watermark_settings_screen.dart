@@ -626,6 +626,10 @@ class _WatermarkSettingsScreenState
           value: _settings.dateFormat,
           items: const [
             DropdownMenuItem(
+              value: 'timestamp',
+              child: Text('13 dic. 2026'),
+            ),
+            DropdownMenuItem(
               value: 'dd/MM/yyyy',
               child: Text('15/11/2026'),
             ),
@@ -723,8 +727,12 @@ class _WatermarkSettingsScreenState
           value: _settings.coordinatesFormat,
           items: const [
             DropdownMenuItem(
+              value: 'decimal_cardinal',
+              child: Text('Decimal con orientación (12.0402°S 76.9674°W)'),
+            ),
+            DropdownMenuItem(
               value: 'decimal',
-              child: Text('Decimal'),
+              child: Text('Decimal (-12.040229, -76.967361)'),
             ),
             DropdownMenuItem(
               value: 'dms',

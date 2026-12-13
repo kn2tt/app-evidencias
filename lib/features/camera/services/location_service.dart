@@ -1,3 +1,4 @@
+
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 
@@ -9,7 +10,6 @@ class LocationData {
   final double speed;
   final String address;
 
-  // Componentes independientes de la dirección.
   final String street;
   final String sector;
   final String district;
@@ -30,7 +30,16 @@ class LocationData {
 class LocationService {
   final Geocoding _geocoding = Geocoding();
 
-  Future<LocationData> getCurrentLocation() async {
+  // Última posición utilizada para actualizar la dirección.
+  Position? _ultimaPosicionGeocodificada;
+
+  // Dirección conservada entre actualizaciones GPS.
+  String _ultimaDireccion = 'Dirección no disponible';
+  String _ultimaCalle = '';
+  String _ultimoSector = '';
+  String _ultimoDistrito = '';
+
+  Future<void> _verificarPermisosUbicacion() async {
     final serviceEnabled =
         await Geolocator.isLocationServiceEnabled();
 
@@ -47,30 +56,15 @@ class LocationService {
       permission = await Geolocator.requestPermission();
     }
 
-    if (permission == LocationPermission.denied) {
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
       throw Exception(
         'No se concedió el permiso de ubicación.',
       );
     }
+  }
 
-    if (permission == LocationPermission.deniedForever) {
-      throw Exception(
-        'El permiso de ubicación está denegado permanentemente. Actívalo desde los ajustes del teléfono.',
-      );
-    }
-
-    final position = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 20),
-      ),
-    );
-
-    String address = 'Dirección no disponible';
-    String street = '';
-    String sector = '';
-    String district = '';
-
+  Future<void> _actualizarDireccion(Position position) async {
     try {
       final placemarks =
           await _geocoding.placemarkFromCoordinates(
@@ -78,56 +72,65 @@ class LocationService {
         position.longitude,
       );
 
-      if (placemarks.isNotEmpty) {
-        final place = placemarks.first;
+      if (placemarks.isEmpty) return;
 
-        String clean(String? value) {
-          return value?.trim() ?? '';
-        }
+      final place = placemarks.first;
 
-        // Vía: nombre de calle o avenida y número.
-        street = clean(place.street);
+      String clean(String? value) {
+        return value?.trim() ?? '';
+      }
 
-        if (street.isEmpty) {
-          street = clean(place.thoroughfare);
-        }
+      var street = clean(place.street);
 
-        final streetNumber = clean(place.subThoroughfare);
+      if (street.isEmpty) {
+        street = clean(place.thoroughfare);
+      }
 
-        if (streetNumber.isNotEmpty &&
-            !street.contains(streetNumber)) {
-          street = '$street $streetNumber'.trim();
-        }
+      final streetNumber = clean(place.subThoroughfare);
 
-        // Sector: urbanización, cooperativa o zona.
-        sector = clean(place.subLocality);
+      if (streetNumber.isNotEmpty &&
+          !street.contains(streetNumber)) {
+        street = '$street $streetNumber'.trim();
+      }
 
-        // Distrito: localidad o división administrativa.
-        district = clean(place.locality);
+      final sector = clean(place.subLocality);
 
-        if (district.isEmpty) {
-          district = clean(place.subAdministrativeArea);
-        }
+      var district = clean(place.locality);
 
-        if (district.isEmpty) {
-          district = clean(place.administrativeArea);
-        }
+      if (district.isEmpty) {
+        district = clean(place.subAdministrativeArea);
+      }
 
-        final parts = <String>[
-          street,
-          sector,
-          district,
-          clean(place.administrativeArea),
-          clean(place.country),
-        ].where((part) => part.isNotEmpty).toList();
+      if (district.isEmpty) {
+        district = clean(place.administrativeArea);
+      }
 
-        if (parts.isNotEmpty) {
-          address = parts.join(', ');
-        }
+      final parts = <String>[
+        street,
+        sector,
+        district,
+        clean(place.administrativeArea),
+        clean(place.country),
+      ].where((part) => part.isNotEmpty).toList();
+
+      if (parts.isNotEmpty) {
+        _ultimaDireccion = parts.join(', ');
+        _ultimaCalle = street;
+        _ultimoSector = sector;
+        _ultimoDistrito = district;
+        _ultimaPosicionGeocodificada = position;
       }
     } catch (_) {
-      // Se conserva la ubicación GPS aunque no se obtenga
-      // información de dirección.
+      // Se conserva la última dirección válida.
+    }
+  }
+
+  Future<LocationData> _convertirPosicion(
+    Position position, {
+    bool actualizarDireccion = false,
+  }) async {
+    if (actualizarDireccion) {
+      await _actualizarDireccion(position);
     }
 
     return LocationData(
@@ -136,10 +139,61 @@ class LocationService {
       altitude: position.altitude,
       accuracy: position.accuracy,
       speed: position.speed,
-      address: address,
-      street: street,
-      sector: sector,
-      district: district,
+      address: _ultimaDireccion,
+      street: _ultimaCalle,
+      sector: _ultimoSector,
+      district: _ultimoDistrito,
     );
+  }
+
+  // Obtiene una ubicación puntual y actualiza la dirección.
+  Future<LocationData> getCurrentLocation({
+    bool actualizarDireccion = true,
+  }) async {
+    await _verificarPermisosUbicacion();
+
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.best,
+        timeLimit: Duration(seconds: 20),
+      ),
+    );
+
+    return _convertirPosicion(
+      position,
+      actualizarDireccion: actualizarDireccion,
+    );
+  }
+
+  // Seguimiento continuo de coordenadas GPS.
+  Future<Stream<LocationData>> getLocationStream() async {
+    await _verificarPermisosUbicacion();
+
+    final locationSettings = AndroidSettings(
+      accuracy: LocationAccuracy.bestForNavigation,
+      distanceFilter: 1,
+      intervalDuration: const Duration(seconds: 2),
+    );
+
+    return Geolocator.getPositionStream(
+      locationSettings: locationSettings,
+    ).asyncMap((position) async {
+      final ultimaPosicion = _ultimaPosicionGeocodificada;
+
+      final actualizarDireccion =
+          ultimaPosicion == null ||
+          Geolocator.distanceBetween(
+                ultimaPosicion.latitude,
+                ultimaPosicion.longitude,
+                position.latitude,
+                position.longitude,
+              ) >=
+              30;
+
+      return _convertirPosicion(
+        position,
+        actualizarDireccion: actualizarDireccion,
+      );
+    });
   }
 }
