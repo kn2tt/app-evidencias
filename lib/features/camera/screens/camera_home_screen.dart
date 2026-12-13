@@ -45,7 +45,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   bool _inicializando = true;
   bool _capturando = false;
   bool _cambiandoCamara = false;
-  bool _panelExpandido = true;
+  bool _panelExpandido = false;
   bool _mapTileError = false;
 
   String? _error;
@@ -899,91 +899,94 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   // INTERFAZ PRINCIPAL
   // ---------------------------------------------------------
 
+  
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onVerticalDragEnd:
-            _gestionarDeslizamientoVertical,
-        child: Stack(
-          fit: StackFit.expand,
+        onVerticalDragEnd: _gestionarDeslizamientoVertical,
+        child: Column(
           children: [
-            _construirVistaCamara(),
+            // ÁREA DE LA CÁMARA
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _construirVistaCamara(),
 
-            if (!_inicializando && _error == null) ...[
-              Positioned(
-                top: 12,
-                left: 20,
-                right: 20,
-                child: SafeArea(
-                  bottom: false,
-                  child: Row(
-                    children: [
-                      _botonSuperior(
-                        icono: Icons.arrow_back,
-                        onTap: () =>
-                            Navigator.of(context).maybePop(),
-                      ),
-                      const Spacer(),
-                      _botonSuperior(
-                        icono: _modoFlash == FlashMode.off
-                            ? Icons.flash_off
-                            : _modoFlash == FlashMode.auto
-                                ? Icons.flash_auto
-                                : Icons.flash_on,
-                        onTap: _cambiarFlash,
-                      ),
-                      const SizedBox(width: 10),
-                      _botonSuperior(
-                        icono: Icons.flip_camera_android,
-                        onTap: _cambiarCamara,
-                      ),
-                      const SizedBox(width: 10),
-                      _botonSuperior(
-                        icono: Icons.tune,
-                        onTap: _abrirConfiguracionMarcaAgua,
-                      ),
-                      const SizedBox(width: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
+                  if (!_inicializando && _error == null)
+                    Positioned(
+                      top: 12,
+                      left: 20,
+                      right: 20,
+                      child: SafeArea(
+                        bottom: false,
+                        child: Row(
+                          children: [
+                            _botonSuperior(
+                              icono: Icons.arrow_back,
+                              onTap: () =>
+                                  Navigator.of(context).maybePop(),
+                            ),
+                            const Spacer(),
+                            _botonSuperior(
+                              icono: _modoFlash == FlashMode.off
+                                  ? Icons.flash_off
+                                  : _modoFlash == FlashMode.auto
+                                      ? Icons.flash_auto
+                                      : Icons.flash_on,
+                              onTap: _cambiarFlash,
+                            ),
+                            const SizedBox(width: 10),
+                            _botonSuperior(
+                              icono: Icons.flip_camera_android,
+                              onTap: _cambiarCamara,
+                            ),
+                            const SizedBox(width: 10),
+                            _botonSuperior(
+                              icono: Icons.tune,
+                              onTap: _abrirConfiguracionMarcaAgua,
+                            ),
+                            const SizedBox(width: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(
+                                  alpha: 0.45,
+                                ),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                '${_fotografias.length} fotografías',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(
-                            alpha: 0.45,
-                          ),
-                          borderRadius:
-                              BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '${_fotografias.length} fotografías',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                ],
               ),
+            ),
 
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _construirControlesCamara(),
-              ),
-            ],
+            // FRANJA NEGRA INDEPENDIENTE DE LA CÁMARA
+            if (!_inicializando && _error == null)
+              _construirControlesCamara(),
           ],
         ),
       ),
     );
   }
+
 
   // ---------------------------------------------------------
   // BOTONES SUPERIORES
@@ -1098,13 +1101,16 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
             fit: StackFit.expand,
             children: [
               ClipRect(
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  alignment: Alignment.center,
-                  child: SizedBox(
-                    width: cameraWidth,
-                    height: cameraHeight,
-                    child: CameraPreview(controller),
+                child: Container(
+                  color: Colors.black,
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    alignment: Alignment.center,
+                    child: SizedBox(
+                      width: cameraWidth,
+                      height: cameraHeight,
+                      child: CameraPreview(controller),
+                    ),
                   ),
                 ),
               ),
@@ -1141,16 +1147,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         24,
         MediaQuery.of(context).padding.bottom + 28,
       ),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.black.withValues(alpha: 0.0),
-            Colors.black.withValues(alpha: 0.75),
-            Colors.black.withValues(alpha: 0.90),
-          ],
-        ),
+      decoration: const BoxDecoration(
+        color: Colors.black,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
