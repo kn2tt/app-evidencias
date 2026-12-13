@@ -13,6 +13,7 @@ import 'package:latlong2/latlong.dart';
 import '../../../core/theme/app_theme.dart';
 import '../models/watermark_settings.dart';
 import '../services/location_service.dart';
+import '../services/gallery_save_service.dart';
 import '../services/watermark_composer_service.dart';
 import '../services/watermark_settings_service.dart';
 import 'watermark_settings_screen.dart';
@@ -38,6 +39,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   final LocationService _locationService = LocationService();
 
   final GlobalKey _mapBoundaryKey = GlobalKey();
+
+  final GallerySaveService _gallerySaveService = GallerySaveService();
 
   WatermarkSettings _watermarkSettings =
       const WatermarkSettings();
@@ -463,6 +466,64 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
     }
   }
 
+  Future<void> _guardarFotografiaEnGaleria(XFile fotografia) async {
+    try {
+      final guardada = await _gallerySaveService.guardarFotografia(
+        fotografia.path,
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            guardada
+                ? 'Fotografía guardada en AppEvidencias.'
+                : 'Esta fotografía ya fue guardada.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudo guardar la fotografía: $e'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _guardarTodasLasFotografias() async {
+    if (_fotografias.isEmpty) return;
+
+    try {
+      final cantidad = await _gallerySaveService.guardarTodas(
+        _fotografias.map((fotografia) => fotografia.path).toList(),
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            cantidad > 0
+                ? 'Se guardaron $cantidad fotografías en AppEvidencias.'
+                : 'Todas las fotografías ya fueron guardadas.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudieron guardar las fotografías: $e'),
+        ),
+      );
+    }
+  }
+
   // ---------------------------------------------------------
   // CAMBIO DE CÁMARA
   // ---------------------------------------------------------
@@ -623,6 +684,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         builder: (context) => PhotoPreviewScreen(
           fotografias: _fotografias,
           indiceInicial: indice,
+          onGuardar: _guardarFotografiaEnGaleria,
           onEliminar: _eliminarFotografia,
         ),
       ),
@@ -1430,9 +1492,32 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                 ),
               ),
 
-              const SizedBox(
-                width: 52,
-                height: 52,
+              GestureDetector(
+                onTap: _fotografias.isNotEmpty && !_capturando
+                    ? _guardarTodasLasFotografias
+                    : null,
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(
+                      alpha: _fotografias.isNotEmpty ? 0.18 : 0.08,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: _fotografias.isNotEmpty
+                          ? Colors.white54
+                          : Colors.white24,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.download_for_offline_outlined,
+                    color: _fotografias.isNotEmpty
+                        ? Colors.white
+                        : Colors.white38,
+                    size: 25,
+                  ),
+                ),
               ),
             ],
           ),
@@ -1557,12 +1642,14 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 class PhotoPreviewScreen extends StatefulWidget {
   final List<XFile> fotografias;
   final int indiceInicial;
+  final Future<void> Function(XFile) onGuardar;
   final Future<void> Function(int) onEliminar;
 
   const PhotoPreviewScreen({
     super.key,
     required this.fotografias,
     required this.indiceInicial,
+    required this.onGuardar,
     required this.onEliminar,
   });
 
@@ -1639,6 +1726,20 @@ class _PhotoPreviewScreenState
           ),
         ),
         actions: [
+          IconButton(
+            onPressed: () {
+              if (widget.fotografias.isNotEmpty) {
+                widget.onGuardar(
+                  widget.fotografias[_indiceActual],
+                );
+              }
+            },
+            icon: const Icon(
+              Icons.download,
+              color: Colors.white,
+            ),
+            tooltip: 'Guardar en galería',
+          ),
           IconButton(
             onPressed: _eliminarActual,
             icon: const Icon(

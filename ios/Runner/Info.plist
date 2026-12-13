@@ -32,6 +32,8 @@
 	<string>La aplicación necesita acceder a tu ubicación para incorporar la dirección y coordenadas GPS en las fotografías de evidencias.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>La aplicación necesita acceder a tus fotos para seleccionar imágenes que se utilizarán como logotipo en la marca de agua.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>La aplicación necesita permiso para guardar las fotografías de evidencias en la galería del dispositivo.</string>
 	<key>UIApplicationSceneManifest</key>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>La aplicación necesita acceder a la ubicación para obtener los datos de orientación de la brújula.</string>
