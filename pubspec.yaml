@@ -47,6 +47,10 @@ dependencies:
   flutter_map: 8.3.2
   latlong2: 0.10.1
   saver_gallery: ^5.1.0
+  app_links: ^7.2.2
+  http: ^1.6.0
+  flutter_secure_storage: ^11.2.0
+  http_parser: ^4.1.2
 
 dev_dependencies:
   flutter_test:
