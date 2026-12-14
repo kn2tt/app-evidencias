@@ -16,10 +16,16 @@ import '../services/location_service.dart';
 import '../services/gallery_save_service.dart';
 import '../services/watermark_composer_service.dart';
 import '../services/watermark_settings_service.dart';
+import '../services/mobile_evidence_service.dart';
 import 'watermark_settings_screen.dart';
 
 class CameraHomeScreen extends StatefulWidget {
-  const CameraHomeScreen({super.key});
+  final Map<String, dynamic>? mobileContext;
+
+  const CameraHomeScreen({
+    super.key,
+    this.mobileContext,
+  });
 
   @override
   State<CameraHomeScreen> createState() => _CameraHomeScreenState();
@@ -41,6 +47,15 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   final GlobalKey _mapBoundaryKey = GlobalKey();
 
   final GallerySaveService _gallerySaveService = GallerySaveService();
+
+  final MobileEvidenceService _mobileEvidenceService =
+      MobileEvidenceService();
+
+  final Set<String> _fotografiasEnviadas = {};
+
+  bool _enviandoFotografias = false;
+  int _progresoEnvio = 0;
+  int _totalEnvio = 0;
 
   WatermarkSettings _watermarkSettings =
       const WatermarkSettings();
@@ -65,6 +80,21 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   double? _rumboActual;
 
   Timer? _relojTimer;
+
+  int? get _asignacionId {
+    final value = widget.mobileContext?['asignacion_id'];
+    return value is int ? value : int.tryParse('$value');
+  }
+
+  int? get _itemId {
+    final value = widget.mobileContext?['item_id'];
+    return value is int ? value : int.tryParse('$value');
+  }
+
+  String? get _tituloItem {
+    final value = widget.mobileContext?['titulo_item'];
+    return value is String ? value : null;
+  }
 
   @override
   void initState() {
@@ -521,6 +551,104 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           content: Text('No se pudieron guardar las fotografías: $e'),
         ),
       );
+    }
+  }
+
+  bool get _puedeEnviarFotografias {
+    return widget.mobileContext != null &&
+        _asignacionId != null &&
+        _itemId != null;
+  }
+
+  Future<void> _enviarFotografias() async {
+    if (_enviandoFotografias ||
+        !_puedeEnviarFotografias ||
+        _fotografias.isEmpty) {
+      return;
+    }
+
+    final asignacionId = _asignacionId!;
+    final itemId = _itemId!;
+
+    // Solo se envían las fotografías que todavía no se han subido.
+    final pendientes = _fotografias
+        .where(
+          (fotografia) =>
+              !_fotografiasEnviadas.contains(fotografia.path),
+        )
+        .toList();
+
+    if (pendientes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Todas las fotografías ya fueron enviadas.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _enviandoFotografias = true;
+      _progresoEnvio = 0;
+      _totalEnvio = pendientes.length;
+    });
+
+    int exitosas = 0;
+    int fallidas = 0;
+
+    try {
+      for (final fotografia in pendientes) {
+        try {
+          await _mobileEvidenceService.subirFotografia(
+            asignacionId: asignacionId,
+            itemId: itemId,
+            rutaArchivo: fotografia.path,
+          );
+
+          _fotografiasEnviadas.add(fotografia.path);
+          exitosas++;
+        } catch (_) {
+          fallidas++;
+        }
+
+        if (!mounted) return;
+
+        setState(() {
+          _progresoEnvio++;
+        });
+      }
+
+      if (!mounted) return;
+
+      String mensaje;
+
+      if (fallidas == 0) {
+        mensaje =
+            'Se enviaron correctamente $exitosas fotografías.';
+      } else if (exitosas == 0) {
+        mensaje =
+            'No se pudo enviar ninguna fotografía. '
+            'Puedes intentarlo nuevamente.';
+      } else {
+        mensaje =
+            'Se enviaron $exitosas fotografías. '
+            '$fallidas quedaron pendientes de envío.';
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(mensaje),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _enviandoFotografias = false;
+          _progresoEnvio = 0;
+          _totalEnvio = 0;
+        });
+      }
     }
   }
 
@@ -1346,8 +1474,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                 separatorBuilder: (context, index) =>
                     const SizedBox(width: 10),
                 itemBuilder: (context, index) {
-                  final fotografia =
-                      _fotografias[index];
+                  final fotografia = _fotografias[index];
 
                   return SizedBox(
                     width: 76,
@@ -1357,11 +1484,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                       children: [
                         Positioned.fill(
                           child: GestureDetector(
-                            onTap: () =>
-                                _abrirFotografia(index),
+                            onTap: () => _abrirFotografia(index),
                             child: ClipRRect(
-                              borderRadius:
-                                  BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(10),
                               child: Image.file(
                                 File(fotografia.path),
                                 fit: BoxFit.cover,
@@ -1374,8 +1499,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                           top: -5,
                           right: -5,
                           child: GestureDetector(
-                            onTap: () =>
-                                _eliminarFotografia(index),
+                            onTap: _enviandoFotografias
+                                ? null
+                                : () => _eliminarFotografia(index),
                             child: Container(
                               width: 23,
                               height: 23,
@@ -1408,10 +1534,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           ],
 
           Row(
-            mainAxisAlignment:
-                MainAxisAlignment.spaceBetween,
-            crossAxisAlignment:
-                CrossAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               GestureDetector(
                 onTap: _fotografias.isNotEmpty
@@ -1426,16 +1550,14 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                     color: Colors.white.withValues(
                       alpha: 0.18,
                     ),
-                    borderRadius:
-                        BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: Colors.white54,
                     ),
                   ),
                   child: _fotografias.isNotEmpty
                       ? ClipRRect(
-                          borderRadius:
-                              BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(9),
                           child: Image.file(
                             File(_fotografias.last.path),
                             fit: BoxFit.cover,
@@ -1450,8 +1572,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
               ),
 
               GestureDetector(
-                onTap:
-                    _capturando ? null : _tomarFotografia,
+                onTap: _capturando ? null : _tomarFotografia,
                 child: Container(
                   width: 76,
                   height: 76,
@@ -1476,8 +1597,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                           ? const SizedBox(
                               width: 25,
                               height: 25,
-                              child:
-                                  CircularProgressIndicator(
+                              child: CircularProgressIndicator(
                                 strokeWidth: 2,
                                 color: AppTheme.primaryColor,
                               ),
@@ -1493,7 +1613,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
               ),
 
               GestureDetector(
-                onTap: _fotografias.isNotEmpty && !_capturando
+                onTap: _fotografias.isNotEmpty &&
+                        !_capturando &&
+                        !_enviandoFotografias
                     ? _guardarTodasLasFotografias
                     : null,
                 child: Container(
@@ -1521,6 +1643,50 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
               ),
             ],
           ),
+
+          // BOTÓN PARA ENVIAR FOTOGRAFÍAS AL SISTEMA WEB
+          if (_puedeEnviarFotografias &&
+              _fotografias.isNotEmpty) ...[
+            const SizedBox(height: 16),
+
+            if (_tituloItem != null)
+              Text(
+                'Ítem: $_tituloItem',
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                ),
+              ),
+
+            const SizedBox(height: 8),
+
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _enviandoFotografias
+                    ? null
+                    : _enviarFotografias,
+                icon: _enviandoFotografias
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.cloud_upload_outlined),
+                label: Text(
+                  _enviandoFotografias
+                      ? 'Enviando $_progresoEnvio/$_totalEnvio'
+                      : 'Enviar ${_fotografias.length - _fotografiasEnviadas.length} fotografías',
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1628,6 +1794,34 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                 ),
               ),
             ),
+
+            // ENVIAR FOTOGRAFÍAS AL SISTEMA WEB
+            if (_puedeEnviarFotografias &&
+                _fotografias.isNotEmpty)
+              Tooltip(
+                message: _enviandoFotografias
+                    ? 'Enviando $_progresoEnvio/$_totalEnvio'
+                    : 'Enviar fotografías',
+                child: IconButton(
+                  onPressed: _enviandoFotografias
+                      ? null
+                      : _enviarFotografias,
+                  icon: _enviandoFotografias
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.cloud_upload_outlined,
+                          color: Colors.white,
+                          size: 30,
+                        ),
+                ),
+              ),
           ],
         ),
       ),

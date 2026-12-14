@@ -165,7 +165,9 @@ class _EvidenciasAppState extends State<EvidenciasApp> {
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const CameraHomeScreen(),
+      home: CameraHomeScreen(
+        mobileContext: _mobileContext,
+      ),
     );
   }
 }
