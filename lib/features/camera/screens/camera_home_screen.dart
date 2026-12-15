@@ -1189,8 +1189,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       _ => TextAlign.left,
     };
 
-    final previewFontSize =
-        settings.fontSize.clamp(8.0, 100.0).toDouble();
+    final previewFontSize = (settings.fontSize * scale)
+        .clamp(1.0, 100.0)
+        .toDouble();
 
     final previewMargin = settings.margin * scale;
     final previewPadding = settings.backgroundPadding * scale;
