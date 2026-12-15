@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'dart:ui' as ui;
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
@@ -69,6 +70,20 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   String? _error;
 
   FlashMode _modoFlash = FlashMode.off;
+
+  // Control del zoom de cámara.
+  double _zoomMinimo = 1.0;
+  double _zoomMaximo = 3.0;
+  double _zoomActual = 1.0;
+  double _zoomInicioGesto = 1.0;
+
+  // Control de actualizaciones del zoom.
+  bool _procesandoZoom = false;
+  double? _zoomPendiente;
+
+  // Visibilidad temporal de la barra de zoom.
+  bool _mostrarControlZoom = false;
+  Timer? _temporizadorControlZoom;
 
   LocationData? _ubicacionActual;
 
@@ -333,6 +348,10 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   // INICIALIZACIÓN DE CÁMARA
   // ---------------------------------------------------------
 
+    // ---------------------------------------------------------
+  // INICIALIZACIÓN DE CÁMARA
+  // ---------------------------------------------------------
+
   Future<void> _inicializarCamara({
     CameraDescription? camara,
   }) async {
@@ -356,11 +375,28 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
       controller = CameraController(
         camaraSeleccionada,
-        ResolutionPreset.high,
+        ResolutionPreset.veryHigh,
         enableAudio: false,
       );
 
       await controller.initialize();
+
+      final zoomMinimoDispositivo =
+          await controller.getMinZoomLevel();
+
+      final zoomMaximoDispositivo =
+          await controller.getMaxZoomLevel();
+
+      // Limitar el zoom máximo a 3x o al máximo
+      // que admita el dispositivo si es inferior.
+      final zoomMaximo = math.max(
+        zoomMinimoDispositivo,
+        math.min(zoomMaximoDispositivo, 3.0),
+      );
+
+      final zoomInicial = zoomMinimoDispositivo;
+
+      await controller.setZoomLevel(zoomInicial);
 
       if (!mounted) {
         await controller.dispose();
@@ -372,6 +408,14 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         _inicializando = false;
         _error = null;
         _modoFlash = FlashMode.off;
+
+        _zoomMinimo = zoomMinimoDispositivo;
+        _zoomMaximo = zoomMaximo;
+        _zoomActual = zoomInicial;
+
+        _zoomPendiente = null;
+        _procesandoZoom = false;
+        _mostrarControlZoom = false;
       });
     } catch (e) {
       await controller?.dispose();
@@ -382,6 +426,89 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         _inicializando = false;
         _error = e.toString();
       });
+    }
+  }
+
+  // ---------------------------------------------------------
+  // CONTROL DEL ZOOM
+  // ---------------------------------------------------------
+
+  void _mostrarZoomTemporalmente() {
+    _temporizadorControlZoom?.cancel();
+
+    if (!_mostrarControlZoom) {
+      setState(() {
+        _mostrarControlZoom = true;
+      });
+    }
+
+    // Ocultar la barra después de 1.8 segundos
+    // sin interacción con el zoom.
+    _temporizadorControlZoom = Timer(
+      const Duration(milliseconds: 1800),
+      () {
+        if (!mounted) return;
+
+        setState(() {
+          _mostrarControlZoom = false;
+        });
+      },
+    );
+  }
+
+  Future<void> _actualizarZoom(double nivel) async {
+    final controller = _controller;
+
+    if (controller == null ||
+        !controller.value.isInitialized) {
+      return;
+    }
+
+    final nuevoZoom = nivel
+        .clamp(_zoomMinimo, _zoomMaximo)
+        .toDouble();
+
+    // Mostrar la barra mientras se utiliza el zoom.
+    _mostrarZoomTemporalmente();
+
+    if ((nuevoZoom - _zoomActual).abs() < 0.005) {
+      return;
+    }
+
+    setState(() {
+      _zoomActual = nuevoZoom;
+      _zoomPendiente = nuevoZoom;
+    });
+
+    // Si hay una actualización en curso,
+    // se conserva el último valor solicitado.
+    if (_procesandoZoom) return;
+
+    _procesandoZoom = true;
+
+    double zoomAplicado = _zoomActual;
+
+    try {
+      while (_zoomPendiente != null) {
+        final zoomSolicitado = _zoomPendiente!;
+
+        _zoomPendiente = null;
+
+        await controller.setZoomLevel(zoomSolicitado);
+
+        zoomAplicado = zoomSolicitado;
+      }
+    } catch (_) {
+      // Si ocurre un error, conservar el último
+      // nivel de zoom que se aplicó correctamente.
+      if (mounted) {
+        setState(() {
+          _zoomActual = zoomAplicado;
+          _zoomPendiente = null;
+        });
+      }
+    } finally {
+      _procesandoZoom = false;
     }
   }
 
@@ -558,6 +685,13 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
     return widget.mobileContext != null &&
         _asignacionId != null &&
         _itemId != null;
+  }
+
+  int get _fotografiasPendientes {
+    return _fotografias.where(
+      (fotografia) =>
+          !_fotografiasEnviadas.contains(fotografia.path),
+    ).length;
   }
 
   Future<void> _enviarFotografias() async {
@@ -798,7 +932,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
     }
 
     setState(() {
-      _fotografias.removeAt(indice);
+      final fotografiaEliminada = _fotografias.removeAt(indice);
+
+      _fotografiasEnviadas.remove(fotografiaEliminada.path);
     });
   }
 
@@ -867,9 +1003,10 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       right: position.endsWith('Right') ? margin : null,
       top: position.startsWith('top') ? margin : null,
       bottom: position.startsWith('bottom') ? margin : null,
-      child: Opacity(
-        opacity: settings.mapOpacity.clamp(0.0, 1.0),
-        child: RepaintBoundary(
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: settings.mapOpacity.clamp(0.0, 1.0),
+          child: RepaintBoundary(
           key: _mapBoundaryKey,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8 * scale),
@@ -949,6 +1086,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -988,19 +1126,20 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         return null;
       }
 
-      final previewSize = _controller?.value.previewSize;
+      final anchoMapaPreview = renderObject.size.width;
 
-      if (previewSize == null) {
+      if (anchoMapaPreview <= 0) {
         return null;
       }
 
-      final scale = (
-        MediaQuery.of(context).size.width /
-        previewSize.height
-      ).clamp(0.25, 1.0).toDouble();
+      // Convertir el mapa de la vista previa al tamaño
+      // configurado para la fotografía final.
+      final pixelRatio = (
+        _watermarkSettings.mapSize / anchoMapaPreview
+      ).clamp(0.1, 8.0).toDouble();
 
       image = await renderObject.toImage(
-        pixelRatio: 1 / scale,
+        pixelRatio: pixelRatio,
       ).timeout(
         const Duration(seconds: 3),
       );
@@ -1051,7 +1190,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
     };
 
     final previewFontSize =
-        (settings.fontSize * scale).clamp(8.0, 40.0);
+        settings.fontSize.clamp(8.0, 100.0).toDouble();
 
     final previewMargin = settings.margin * scale;
     final previewPadding = settings.backgroundPadding * scale;
@@ -1148,7 +1287,10 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   @override
   void dispose() {
     _relojTimer?.cancel();
+    _temporizadorControlZoom?.cancel();
+
     _controller?.dispose();
+
     _suscripcionBrujula?.cancel();
     _suscripcionUbicacion?.cancel();
 
@@ -1187,83 +1329,84 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           }
 
           // DISTRIBUCIÓN VERTICAL ORIGINAL.
-          return GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onVerticalDragEnd: _gestionarDeslizamientoVertical,
-            child: Column(
-              children: [
-                Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _construirVistaCamara(),
+          return Column(
+            children: [
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _construirVistaCamara(),
 
-                      if (!_inicializando && _error == null)
-                        Positioned(
-                          top: 12,
-                          left: 20,
-                          right: 20,
-                          child: SafeArea(
-                            bottom: false,
-                            child: Row(
-                              children: [
-                                _botonSuperior(
-                                  icono: Icons.arrow_back,
-                                  onTap: () =>
-                                      Navigator.of(context).maybePop(),
+                    if (!_inicializando && _error == null)
+                      Positioned(
+                        top: 12,
+                        left: 20,
+                        right: 20,
+                        child: SafeArea(
+                          bottom: false,
+                          child: Row(
+                            children: [
+                              _botonSuperior(
+                                icono: Icons.arrow_back,
+                                onTap: () => Navigator.of(context).maybePop(),
+                              ),
+                              const Spacer(),
+                              _botonSuperior(
+                                icono: _modoFlash == FlashMode.off
+                                    ? Icons.flash_off
+                                    : _modoFlash == FlashMode.auto
+                                        ? Icons.flash_auto
+                                        : Icons.flash_on,
+                                onTap: _cambiarFlash,
+                              ),
+                              const SizedBox(width: 10),
+                              _botonSuperior(
+                                icono: Icons.flip_camera_android,
+                                onTap: _cambiarCamara,
+                              ),
+                              const SizedBox(width: 10),
+                              _botonSuperior(
+                                icono: Icons.tune,
+                                onTap: _abrirConfiguracionMarcaAgua,
+                              ),
+                              const SizedBox(width: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
                                 ),
-                                const Spacer(),
-                                _botonSuperior(
-                                  icono: _modoFlash == FlashMode.off
-                                      ? Icons.flash_off
-                                      : _modoFlash == FlashMode.auto
-                                          ? Icons.flash_auto
-                                          : Icons.flash_on,
-                                  onTap: _cambiarFlash,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(20),
                                 ),
-                                const SizedBox(width: 10),
-                                _botonSuperior(
-                                  icono: Icons.flip_camera_android,
-                                  onTap: _cambiarCamara,
-                                ),
-                                const SizedBox(width: 10),
-                                _botonSuperior(
-                                  icono: Icons.tune,
-                                  onTap: _abrirConfiguracionMarcaAgua,
-                                ),
-                                const SizedBox(width: 10),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(
-                                      alpha: 0.45,
-                                    ),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    '${_fotografias.length} fotografías',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                child: Text(
+                                  '${_fotografias.length} fotografías',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
-                    ],
+                      ),
+                  ],
+                ),
+              ),
+
+              if (!_inicializando && _error == null)
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onVerticalDragEnd: _gestionarDeslizamientoVertical,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onVerticalDragEnd: _gestionarDeslizamientoVertical,
+                    child: _construirControlesCamara(),
                   ),
                 ),
-
-                if (!_inicializando && _error == null)
-                  _construirControlesCamara(),
-              ],
-            ),
+            ],
           );
         },
       ),
@@ -1374,7 +1517,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           );
         }
 
-        // Adaptar las dimensiones reales a la orientación del dispositivo.
+        // Adaptar las dimensiones reales a la orientación.
         final isLandscape =
             constraints.maxWidth > constraints.maxHeight;
 
@@ -1386,7 +1529,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
             ? previewSize.height
             : previewSize.width;
 
-        // Calcular la escala necesaria para cubrir todo el espacio.
+        // Calcular la escala necesaria para cubrir el espacio.
         final scaleX = constraints.maxWidth / cameraWidth;
         final scaleY = constraints.maxHeight / cameraHeight;
 
@@ -1398,28 +1541,138 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
+              // -------------------------------------------------
+              // VISTA DE CÁMARA CON ZOOM
+              // -------------------------------------------------
+
               ClipRect(
                 child: Container(
                   color: Colors.black,
-                  child: FittedBox(
-                    fit: BoxFit.cover,
-                    alignment: Alignment.center,
-                    child: SizedBox(
-                      width: cameraWidth,
-                      height: cameraHeight,
-                      child: CameraPreview(controller),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+
+                    onScaleStart: (details) {
+                      _zoomInicioGesto = _zoomActual;
+
+                      if (details.pointerCount >= 2) {
+                        _mostrarZoomTemporalmente();
+                      }
+                    },
+
+                    onScaleUpdate: (details) {
+                      if (details.pointerCount < 2) return;
+
+                      // Sensibilidad más natural para el gesto de pellizco.
+                      final factorSuavizado = math.pow(
+                        details.scale,
+                        0.65,
+                      ).toDouble();
+
+                      final nuevoZoom = _zoomInicioGesto * factorSuavizado;
+
+                      _actualizarZoom(nuevoZoom);
+                    },
+
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      alignment: Alignment.center,
+                      child: SizedBox(
+                        width: cameraWidth,
+                        height: cameraHeight,
+                        child: CameraPreview(controller),
+                      ),
                     ),
                   ),
                 ),
               ),
 
+              // -------------------------------------------------
+              // MAPA DE UBICACIÓN
+              // -------------------------------------------------
+
               _construirMapaPreview(
                 scale: previewScale,
               ),
 
+              // -------------------------------------------------
+              // MARCA DE AGUA
+              // -------------------------------------------------
+
               _construirMarcaAguaPreview(
                 scale: previewScale,
               ),
+
+              // -------------------------------------------------
+              // CONTROL VISUAL DEL ZOOM
+              // -------------------------------------------------
+
+              if (_zoomMaximo > _zoomMinimo)
+                Positioned(
+                  bottom: 18,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: IgnorePointer(
+                      ignoring: !_mostrarControlZoom,
+                      child: AnimatedOpacity(
+                        opacity: _mostrarControlZoom ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeInOut,
+                        child: Container(
+                          width: 220,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(
+                              alpha: 0.65,
+                            ),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.zoom_out,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+
+                              Expanded(
+                                child: Slider(
+                                  min: _zoomMinimo,
+                                  max: _zoomMaximo,
+                                  value: _zoomActual.clamp(
+                                    _zoomMinimo,
+                                    _zoomMaximo,
+                                  ).toDouble(),
+                                  onChanged: _actualizarZoom,
+                                ),
+                              ),
+
+                              const Icon(
+                                Icons.zoom_in,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+
+                              const SizedBox(width: 4),
+
+                              Text(
+                                '${_zoomActual.toStringAsFixed(1)}x',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         );
@@ -1682,7 +1935,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                 label: Text(
                   _enviandoFotografias
                       ? 'Enviando $_progresoEnvio/$_totalEnvio'
-                      : 'Enviar ${_fotografias.length - _fotografiasEnviadas.length} fotografías',
+                      : 'Enviar $_fotografiasPendientes fotografías',
                 ),
               ),
             ),

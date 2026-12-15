@@ -582,7 +582,7 @@ class _WatermarkSettingsScreenState
                         style: TextStyle(
                           color: textColor,
                           fontSize:
-                              _settings.fontSize.clamp(10, 28),
+                              _settings.fontSize.clamp(10, 100),
                           fontFamily: _settings.fontFamily,
                           fontWeight: _settings.bold
                               ? FontWeight.bold
@@ -1196,8 +1196,8 @@ class _WatermarkSettingsScreenState
           label: 'Tamaño del texto',
           value: _settings.fontSize,
           min: 10,
-          max: 28,
-          divisions: 9,
+          max: 100,
+          divisions: 18,
           valueLabel: '${_settings.fontSize.round()} px',
           onChanged: (v) => _update(
             _settings.copyWith(fontSize: v),
