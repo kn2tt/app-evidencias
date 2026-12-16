@@ -624,6 +624,34 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   }
 
   Future<void> _guardarFotografiaEnGaleria(XFile fotografia) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Guardar fotografía'),
+        content: const Text(
+          '¿Deseas guardar esta fotografía en la galería?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop(false);
+            },
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop(true);
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true || !mounted) {
+      return;
+    }
+
     try {
       final guardada = await _gallerySaveService.guardarFotografia(
         fotografia.path,
@@ -635,7 +663,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         SnackBar(
           content: Text(
             guardada
-                ? 'Fotografía guardada en AppEvidencias.'
+                ? 'Fotografía guardada.'
                 : 'Esta fotografía ya fue guardada.',
           ),
         ),
@@ -654,8 +682,39 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   Future<void> _guardarTodasLasFotografias() async {
     if (_fotografias.isEmpty) return;
 
+    final cantidad = _fotografias.length;
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Guardar fotografías'),
+        content: Text(
+          '¿Deseas guardar las $cantidad fotografías en la galería ?\n\n'
+          'Las fotografías que ya fueron guardadas no se duplicarán.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop(false);
+            },
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop(true);
+            },
+            child: const Text('Guardar todas'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true || !mounted) {
+      return;
+    }
+
     try {
-      final cantidad = await _gallerySaveService.guardarTodas(
+      final cantidadGuardada = await _gallerySaveService.guardarTodas(
         _fotografias.map((fotografia) => fotografia.path).toList(),
       );
 
@@ -664,8 +723,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            cantidad > 0
-                ? 'Se guardaron $cantidad fotografías en AppEvidencias.'
+            cantidadGuardada > 0
+                ? 'Se guardaron $cantidadGuardada fotografías.'
                 : 'Todas las fotografías ya fueron guardadas.',
           ),
         ),
@@ -681,6 +740,34 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
     }
   }
 
+  Future<bool> _confirmarEnvioFotografias(int cantidad) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Enviar evidencias'),
+        content: Text(
+          '¿Deseas enviar $cantidad fotografías al sistema?\n\n'
+          'Ítem: ${_tituloItem ?? "Checklist"}\n\n'
+          'Una vez completado el envío, la aplicación se cerrará '
+          'y regresarás al sistema web.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.cloud_upload_outlined),
+            label: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+
+    return confirmar == true;
+  }
+
   bool get _puedeEnviarFotografias {
     return widget.mobileContext != null &&
         _asignacionId != null &&
@@ -692,6 +779,46 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       (fotografia) =>
           !_fotografiasEnviadas.contains(fotografia.path),
     ).length;
+  }
+
+  Future<void> _confirmarSalida() async {
+    if (_enviandoFotografias || _capturando) {
+      return;
+    }
+
+    String mensaje = '¿Deseas cerrar la aplicación?';
+
+    if (_puedeEnviarFotografias && _fotografiasPendientes > 0) {
+      mensaje +=
+          '\n\nTienes $_fotografiasPendientes fotografías pendientes '
+          'de enviar al sistema.';
+    } else if (_fotografias.isNotEmpty) {
+      mensaje +=
+          '\n\nLas fotografías capturadas dejarán de estar disponibles '
+          'en esta sesión.';
+    }
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Salir de la aplicación'),
+        content: Text(mensaje),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Salir'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true || !mounted) return;
+
+    await SystemNavigator.pop();
   }
 
   Future<void> _enviarFotografias() async {
@@ -721,6 +848,13 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       return;
     }
 
+    // Confirmar antes de comenzar el envío.
+    final confirmar = await _confirmarEnvioFotografias(
+      pendientes.length,
+    );
+
+    if (!confirmar || !mounted) return;
+
     setState(() {
       _enviandoFotografias = true;
       _progresoEnvio = 0;
@@ -729,6 +863,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
     int exitosas = 0;
     int fallidas = 0;
+    bool envioCompleto = false;
 
     try {
       for (final fotografia in pendientes) {
@@ -754,27 +889,39 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
       if (!mounted) return;
 
-      String mensaje;
-
       if (fallidas == 0) {
-        mensaje =
-            'Se enviaron correctamente $exitosas fotografías.';
-      } else if (exitosas == 0) {
-        mensaje =
-            'No se pudo enviar ninguna fotografía. '
-            'Puedes intentarlo nuevamente.';
-      } else {
-        mensaje =
-            'Se enviaron $exitosas fotografías. '
-            '$fallidas quedaron pendientes de envío.';
-      }
+        envioCompleto = true;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(mensaje),
-          duration: const Duration(seconds: 5),
-        ),
-      );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Se enviaron correctamente $exitosas fotografías. '
+              'Regresando al sistema...',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      } else if (exitosas == 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No se pudo enviar ninguna fotografía. '
+              'Puedes intentarlo nuevamente.',
+            ),
+            duration: Duration(seconds: 5),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Se enviaron $exitosas fotografías. '
+              '$fallidas quedaron pendientes de envío.',
+            ),
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -784,7 +931,17 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         });
       }
     }
+
+    // Si todas se enviaron correctamente, cerrar la aplicación.
+    if (envioCompleto) {
+      await Future.delayed(const Duration(seconds: 2));
+
+      if (!mounted) return;
+
+      await SystemNavigator.pop();
+    }
   }
+
 
   // ---------------------------------------------------------
   // CAMBIO DE CÁMARA
@@ -1349,7 +1506,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
                             children: [
                               _botonSuperior(
                                 icono: Icons.arrow_back,
-                                onTap: () => Navigator.of(context).maybePop(),
+                                onTap: _confirmarSalida,
                               ),
                               const Spacer(),
                               _botonSuperior(
@@ -1964,7 +2121,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
             // VOLVER
             _botonSuperior(
               icono: Icons.arrow_back,
-              onTap: () => Navigator.of(context).maybePop(),
+              onTap: _confirmarSalida,
             ),
 
             // FLASH
@@ -2210,17 +2367,24 @@ class _PhotoPreviewScreenState
           final fotografia =
               widget.fotografias[indice];
 
-          return Center(
-            child: InteractiveViewer(
-              minScale: 0.8,
-              maxScale: 4,
-              child: Image.file(
-                File(fotografia.path),
-                key: ValueKey(fotografia.path),
-                fit: BoxFit.contain,
-                width: double.infinity,
-              ),
-            ),
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              return InteractiveViewer(
+                minScale: 1.0,
+                maxScale: 4.0,
+                child: SizedBox(
+                  width: constraints.maxWidth,
+                  height: constraints.maxHeight,
+                  child: Image.file(
+                    File(fotografia.path),
+                    key: ValueKey(fotografia.path),
+                    fit: BoxFit.contain,
+                    width: constraints.maxWidth,
+                    height: constraints.maxHeight,
+                  ),
+                ),
+              );
+            },
           );
         },
       ),
