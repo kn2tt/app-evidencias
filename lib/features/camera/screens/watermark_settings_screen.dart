@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/app_theme.dart';
 import '../models/watermark_settings.dart';
 import '../services/watermark_settings_service.dart';
+import '../services/location_service.dart';
 import '../widgets/watermark_order_dialog.dart';
 
 class WatermarkSettingsScreen extends StatefulWidget {
@@ -41,6 +42,12 @@ class _WatermarkSettingsScreenState
   late final TextEditingController _sequenceSuffixController;
 
   bool _saving = false;
+
+  final LocationService _locationService = LocationService();
+
+  LocationData? _previewLocation;
+  bool _loadingPreviewLocation = false;
+  String? _previewLocationError;
 
   DateTime _fechaHoraVistaPrevia = DateTime.now();
   Timer? _timerVistaPrevia;
@@ -94,6 +101,103 @@ class _WatermarkSettingsScreenState
         });
       },
     );
+    _loadPreviewLocation();
+  }
+
+  Future<void> _loadPreviewLocation() async {
+    if (!mounted) return;
+
+    setState(() {
+      _loadingPreviewLocation = true;
+      _previewLocationError = null;
+    });
+
+    try {
+      final location = await _locationService.getCurrentLocation(
+        actualizarDireccion: true,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _previewLocation = location;
+        _loadingPreviewLocation = false;
+        _previewLocationError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _loadingPreviewLocation = false;
+        _previewLocationError = 'No se pudo obtener la ubicación';
+      });
+    }
+  }
+
+  String _formatPreviewCoordinates(LocationData location) {
+    final latitude = location.latitude;
+    final longitude = location.longitude;
+
+    switch (_settings.coordinatesFormat) {
+      case 'decimal':
+        return '${latitude.toStringAsFixed(6)}, '
+            '${longitude.toStringAsFixed(6)}';
+
+      case 'dms':
+        String convertToDms(double value, bool isLatitude) {
+          final absolute = value.abs();
+          final degrees = absolute.floor();
+          final minutesDecimal = (absolute - degrees) * 60;
+          final minutes = minutesDecimal.floor();
+          final seconds = (minutesDecimal - minutes) * 60;
+
+          final direction = isLatitude
+              ? (value >= 0 ? 'N' : 'S')
+              : (value >= 0 ? 'E' : 'W');
+
+          return '$degrees°${minutes.toString().padLeft(2, '0')}\''
+              '${seconds.toStringAsFixed(2)}"$direction';
+        }
+
+        return '${convertToDms(latitude, true)} '
+            '${convertToDms(longitude, false)}';
+
+      case 'decimal_cardinal':
+      default:
+        final latDirection = latitude >= 0 ? 'N' : 'S';
+        final lonDirection = longitude >= 0 ? 'E' : 'W';
+
+        return '${latitude.abs().toStringAsFixed(4)}°$latDirection '
+            '${longitude.abs().toStringAsFixed(4)}°$lonDirection';
+    }
+  }
+
+  String _formatPreviewAltitude(LocationData location) {
+    return 'Altitud: ${location.altitude.toStringAsFixed(1)} m';
+  }
+
+  String _formatPreviewAccuracy(LocationData location) {
+    return 'Precisión: ${location.accuracy.toStringAsFixed(1)} m';
+  }
+
+  String _formatPreviewSpeed(LocationData location) {
+    final speedKmh = location.speed * 3.6;
+
+    return 'Velocidad: ${speedKmh.toStringAsFixed(1)} km/h';
+  }
+
+  String _addressFormatExample(String format) {
+    final location = _previewLocation;
+
+    if (location == null) {
+      return 'Ubicación no disponible';
+    }
+
+    final example = location.formatAddress(format);
+
+    return example.isNotEmpty
+        ? example
+        : 'Dato no disponible';
   }
 
   void _update(WatermarkSettings updated) {
@@ -393,42 +497,67 @@ class _WatermarkSettingsScreenState
   }
 
   List<String> _buildPreviewLines() {
+    final location = _previewLocation;
+
+    final previewAddressFormat =
+        _settings.addressFormat == 'full'
+            ? 'street_locality_district_province'
+            : _settings.addressFormat == 'short'
+                ? 'street_locality'
+                : _settings.addressFormat;
+
+    final previewAddress = location?.formatAddress(
+          previewAddressFormat,
+        ) ??
+        '';
+
     final values = <String, String?>{
       'customText': _settings.showCustomText &&
               _customTextController.text.trim().isNotEmpty
           ? _customTextController.text.trim()
           : null,
-      'address': _settings.showAddress
-          ? 'Av. Ejemplo, Lima, Perú'
+
+      'address': _settings.showAddress &&
+              previewAddress.isNotEmpty
+          ? previewAddress
           : null,
-      'coordinates': _settings.showCoordinates
-          ? '-12.046374, -77.042793'
+
+      'coordinates': _settings.showCoordinates && location != null
+          ? _formatPreviewCoordinates(location)
           : null,
-      'altitude': _settings.showAltitude
-          ? 'Altitud: 150 m'
+
+      'altitude': _settings.showAltitude && location != null
+          ? _formatPreviewAltitude(location)
           : null,
-      'speed': _settings.showSpeed
-          ? 'Velocidad: 0 km/h'
+
+      'speed': _settings.showSpeed && location != null
+          ? _formatPreviewSpeed(location)
           : null,
+
       'dateTime': _settings.showDateTime
           ? '${_formatearFechaPreview(_settings.dateFormat)} '
               '${_formatearHoraPreview(_settings.timeFormat)}'
           : null,
+
       'compass': _settings.showCompass
-          ? 'Orientación: NE'
+          ? 'Orientación no disponible en vista previa'
           : null,
+
       'label': _settings.showLabel &&
               _labelController.text.trim().isNotEmpty
           ? _labelController.text.trim()
           : null,
+
       'sequence': _settings.showSequence
           ? '${_settings.sequencePrefix}'
               '${_settings.sequenceStart.toString().padLeft(_settings.sequenceDigits, '0')}'
               '${_settings.sequenceSuffix}'
           : null,
-      'accuracy': _settings.showAccuracy
-          ? 'Precisión: 5 m'
+
+      'accuracy': _settings.showAccuracy && location != null
+          ? _formatPreviewAccuracy(location)
           : null,
+
       'note': _settings.showNote &&
               _noteController.text.trim().isNotEmpty
           ? _noteController.text.trim()
@@ -489,7 +618,7 @@ class _WatermarkSettingsScreenState
           Positioned.fill(
             child: Image.asset(
               'assets/images/camera_preview.jpg',
-              fit: BoxFit.cover,
+              fit: BoxFit.contain,
               errorBuilder: (_, _, _) {
                 return Container(
                   decoration: const BoxDecoration(
@@ -778,6 +907,62 @@ class _WatermarkSettingsScreenState
             _settings.copyWith(showAddress: v),
           ),
         ),
+        if (_loadingPreviewLocation)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                  ),
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Obteniendo ubicación actual...',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        if (_previewLocationError != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _previewLocationError!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.red,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _loadPreviewLocation,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Reintentar ubicación'),
+                ),
+              ],
+            ),
+          ),
+
+        if (_previewLocation != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Ubicación obtenida correctamente.',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.secondaryTextColor,
+              ),
+            ),
+          ),
         _switch(
           title: 'Coordenadas GPS',
           value: _settings.showCoordinates,
@@ -811,17 +996,81 @@ class _WatermarkSettingsScreenState
           },
         ),
         const SizedBox(height: 12),
+        
         _dropdown<String>(
           label: 'Formato de dirección',
-          value: _settings.addressFormat,
-          items: const [
+          value: const {
+            'full': 'street_locality_district_province',
+            'short': 'street_locality',
+          }.containsKey(_settings.addressFormat)
+              ? _settings.addressFormat == 'full'
+                  ? 'street_locality_district_province'
+                  : 'street_locality'
+              : _settings.addressFormat,
+          items: [
             DropdownMenuItem(
-              value: 'full',
-              child: Text('Dirección completa'),
+              value: 'none',
+              child: const Text('Ninguno'),
             ),
             DropdownMenuItem(
-              value: 'short',
-              child: Text('Dirección resumida'),
+              value: 'country',
+              child: Text(_addressFormatExample('country')),
+            ),
+            DropdownMenuItem(
+              value: 'province',
+              child: Text(_addressFormatExample('province')),
+            ),
+            DropdownMenuItem(
+              value: 'city',
+              child: Text(_addressFormatExample('city')),
+            ),
+            DropdownMenuItem(
+              value: 'district',
+              child: Text(_addressFormatExample('district')),
+            ),
+            DropdownMenuItem(
+              value: 'locality',
+              child: Text(_addressFormatExample('locality')),
+            ),
+            DropdownMenuItem(
+              value: 'street',
+              child: Text(_addressFormatExample('street')),
+            ),
+            DropdownMenuItem(
+              value: 'street_number_name',
+              child: Text(_addressFormatExample('street_number_name')),
+            ),
+            DropdownMenuItem(
+              value: 'street_number',
+              child: Text(_addressFormatExample('street_number')),
+            ),
+            DropdownMenuItem(
+              value: 'street_locality',
+              child: Text(_addressFormatExample('street_locality')),
+            ),
+            DropdownMenuItem(
+              value: 'full_compact',
+              child: Text(_addressFormatExample('full_compact')),
+            ),
+            DropdownMenuItem(
+              value: 'street_district_city_postal',
+              child: Text(_addressFormatExample('street_district_city_postal')),
+            ),
+            DropdownMenuItem(
+              value: 'street_district_city_postal_no_number',
+              child: Text(_addressFormatExample('street_district_city_postal_no_number')),
+            ),
+            DropdownMenuItem(
+              value: 'district_city_postal_country',
+              child: Text(_addressFormatExample('district_city_postal_country')),
+            ),
+            DropdownMenuItem(
+              value: 'street_district',
+              child: Text(_addressFormatExample('street_district')),
+            ),
+            DropdownMenuItem(
+              value: 'street_locality_district_province',
+              child: Text(_addressFormatExample('street_locality_district_province')),
             ),
           ],
           onChanged: (v) {
@@ -1485,7 +1734,7 @@ class _WatermarkSettingsScreenState
           ),
           const SizedBox(height: 8),
           const Text(
-            'Esta vista previa es ilustrativa. Los datos reales de captura se incorporarán al conectar la cámara y el procesamiento de fotografías.',
+            'La ubicación y los datos GPS de esta vista previa corresponden a la posición actual del dispositivo. Otros datos de captura se actualizarán al tomar la fotografía.',
             style: TextStyle(
               fontSize: 12,
               color: AppTheme.secondaryTextColor,

@@ -189,29 +189,12 @@ class WatermarkComposerService {
     }
 
     if (settings.showAddress && location != null) {
-      final street = location.street.trim();
-      final sector = location.sector.trim();
-      final district = location.district.trim();
+      final formattedAddress = location.formatAddress(
+        settings.addressFormat,
+      );
 
-      final addressLines = <String>[];
-
-      if (street.isNotEmpty) {
-        addressLines.add(street);
-      }
-
-      // Priorizar el sector para evitar mostrar provincias
-      // o divisiones administrativas demasiado generales.
-      final secondaryAddress = sector.isNotEmpty
-          ? sector
-          : district;
-
-      if (secondaryAddress.isNotEmpty &&
-          secondaryAddress.toLowerCase() != street.toLowerCase()) {
-        addressLines.add(secondaryAddress);
-      }
-
-      if (addressLines.isNotEmpty) {
-        values['address'] = addressLines.join('\n');
+      if (formattedAddress.isNotEmpty) {
+        values['address'] = formattedAddress;
       }
     }
 
