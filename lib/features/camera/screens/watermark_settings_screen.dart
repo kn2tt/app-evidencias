@@ -243,6 +243,28 @@ class _WatermarkSettingsScreenState
     );
   }
 
+  String? _formatearFechaHoraPreview() {
+    if (!_settings.showDateTime) {
+      return null;
+    }
+
+    final partes = <String>[];
+
+    if (_settings.dateFormat != 'none') {
+      partes.add(
+        _formatearFechaPreview(_settings.dateFormat),
+      );
+    }
+
+    if (_settings.timeFormat != 'none') {
+      partes.add(
+        _formatearHoraPreview(_settings.timeFormat),
+      );
+    }
+
+    return partes.isEmpty ? null : partes.join(' ');
+  }
+
   Future<void> _openContentOrder() async {
     final result = await showWatermarkOrderDialog(
       context: context,
@@ -534,10 +556,7 @@ class _WatermarkSettingsScreenState
           ? _formatPreviewSpeed(location)
           : null,
 
-      'dateTime': _settings.showDateTime
-          ? '${_formatearFechaPreview(_settings.dateFormat)} '
-              '${_formatearHoraPreview(_settings.timeFormat)}'
-          : null,
+      'dateTime': _formatearFechaHoraPreview(),
 
       'compass': _settings.showCompass
           ? 'Orientación no disponible en vista previa'
@@ -710,8 +729,7 @@ class _WatermarkSettingsScreenState
                         textAlign: alignment,
                         style: TextStyle(
                           color: textColor,
-                          fontSize:
-                              _settings.fontSize.clamp(10, 100),
+                          fontSize: 12,
                           fontFamily: _settings.fontFamily,
                           fontWeight: _settings.bold
                               ? FontWeight.bold
@@ -809,6 +827,10 @@ class _WatermarkSettingsScreenState
           label: 'Formato de fecha',
           value: _settings.dateFormat,
           items: [
+            const DropdownMenuItem(
+              value: 'none',
+              child: Text('Ninguno'),
+            ),
             DropdownMenuItem(
               value: 'timestamp',
               child: Text(_formatearFechaPreview('timestamp')),
@@ -841,29 +863,25 @@ class _WatermarkSettingsScreenState
           label: 'Formato de hora',
           value: _settings.timeFormat,
           items: [
+            const DropdownMenuItem(
+              value: 'none',
+              child: Text('Ninguno'),
+            ),
             DropdownMenuItem(
               value: 'HH:mm:ss',
-              child: Text(
-                '24 horas (${_formatearHoraPreview('HH:mm:ss')})',
-              ),
+              child: Text(_formatearHoraPreview('HH:mm:ss')),
             ),
             DropdownMenuItem(
               value: 'hh:mm:ss a',
-              child: Text(
-                '12 horas (${_formatearHoraPreview('hh:mm:ss a')})',
-              ),
+              child: Text(_formatearHoraPreview('hh:mm:ss a')),
             ),
             DropdownMenuItem(
               value: 'HH:mm',
-              child: Text(
-                '24 horas (${_formatearHoraPreview('HH:mm')})',
-              ),
+              child: Text(_formatearHoraPreview('HH:mm')),
             ),
             DropdownMenuItem(
               value: 'hh:mm a',
-              child: Text(
-                '12 horas (${_formatearHoraPreview('hh:mm a')})',
-              ),
+              child: Text(_formatearHoraPreview('hh:mm a')),
             ),
           ],
           onChanged: (v) {

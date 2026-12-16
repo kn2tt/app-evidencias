@@ -179,13 +179,25 @@ class WatermarkComposerService {
           ? DateTime.now().toUtc()
           : DateTime.now();
 
-      final date = settings.dateFormat == 'timestamp'
-          ? _formatTimestampDate(now)
-          : DateFormat(settings.dateFormat).format(now);
+      final dateTimeParts = <String>[];
 
-      final time = DateFormat(settings.timeFormat).format(now);
+      if (settings.dateFormat != 'none') {
+        final date = settings.dateFormat == 'timestamp'
+            ? _formatTimestampDate(now)
+            : DateFormat(settings.dateFormat).format(now);
 
-      values['dateTime'] = '$date $time';
+        dateTimeParts.add(date);
+      }
+
+      if (settings.timeFormat != 'none') {
+        final time = DateFormat(settings.timeFormat).format(now);
+
+        dateTimeParts.add(time);
+      }
+
+      if (dateTimeParts.isNotEmpty) {
+        values['dateTime'] = dateTimeParts.join(' ');
+      }
     }
 
     if (settings.showAddress && location != null) {
