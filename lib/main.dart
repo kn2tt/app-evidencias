@@ -40,6 +40,8 @@ class _EvidenciasAppState extends State<EvidenciasApp> {
     _initializeAppLinks();
   }
 
+  Future<void> _linkQueue = Future<void>.value();
+
   /// Inicializa la escucha de enlaces externos.
   Future<void> _initializeAppLinks() async {
     // Primero se registra el listener para no perder enlaces
@@ -79,13 +81,20 @@ class _EvidenciasAppState extends State<EvidenciasApp> {
     }
 
     // Evita procesar dos veces el mismo código.
-    if (_processedCodes.contains(code) || _isProcessing) {
+    if (_processedCodes.contains(code)) {
       return;
     }
 
     _processedCodes.add(code);
 
-    await _consumeLaunchCode(code);
+    // Los nuevos enlaces se procesan en orden.
+    // Así no se pierde un contexto si llega otro
+    // mientras se está validando el anterior.
+    _linkQueue = _linkQueue.then((_) async {
+      await _consumeLaunchCode(code);
+    });
+
+    await _linkQueue;
   }
 
   /// Canjea el código temporal por una sesión móvil.

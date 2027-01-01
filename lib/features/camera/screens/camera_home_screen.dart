@@ -54,6 +54,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
   final Set<String> _fotografiasEnviadas = {};
 
+  static const MethodChannel _navigationChannel =
+    MethodChannel('com.example.app_evidencias/navigation');
+
   bool _enviandoFotografias = false;
   int _progresoEnvio = 0;
   int _totalEnvio = 0;
@@ -932,13 +935,30 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       }
     }
 
-    // Si todas se enviaron correctamente, cerrar la aplicación.
+    // Si todas se enviaron correctamente,
+    // regresar al sistema web sin destruir la aplicación.
     if (envioCompleto) {
       await Future.delayed(const Duration(seconds: 2));
 
       if (!mounted) return;
 
-      await SystemNavigator.pop();
+      try {
+        await _navigationChannel.invokeMethod<bool>(
+          'moveTaskToBack',
+        );
+      } catch (e) {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No se pudo regresar al sistema web. '
+              'La aplicación permanece abierta.',
+            ),
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
     }
   }
 
