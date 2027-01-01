@@ -78,11 +78,13 @@ class WatermarkSettings {
   final int imageQuality;
 
   const WatermarkSettings({
+    // FECHA Y HORA
     this.showDateTime = true,
     this.dateFormat = 'timestamp',
     this.timeFormat = 'HH:mm:ss',
     this.timeZone = 'local',
 
+    // UBICACIÓN Y GPS
     this.showAddress = true,
     this.showCoordinates = true,
     this.showAltitude = false,
@@ -90,34 +92,40 @@ class WatermarkSettings {
     this.showSpeed = false,
     this.showCompass = false,
     this.coordinatesFormat = 'decimal_cardinal',
-    this.addressFormat = 'full',
+    this.addressFormat = 'street_locality',
 
+    // MAPA
     this.showMap = false,
     this.mapSize = 120,
     this.mapOpacity = 1,
     this.mapPosition = 'topRight',
 
-    this.showCustomText = true,
+    // TEXTO PERSONALIZADO
+    this.showCustomText = false,
     this.customText = '',
 
+    // ETIQUETA Y NOTA
     this.showLabel = false,
     this.labelText = '',
     this.showNote = false,
     this.noteText = '',
 
+    // NUMERACIÓN
     this.showSequence = false,
     this.sequenceStart = 1,
     this.sequenceDigits = 3,
     this.sequencePrefix = '',
     this.sequenceSuffix = '',
 
+    // LOGOTIPO
     this.showLogo = false,
     this.logoPath,
     this.logoSize = 80,
     this.logoOpacity = 1,
     this.logoPosition = 'topLeft',
 
-    this.fontSize = 16,
+    // APARIENCIA DEL TEXTO
+    this.fontSize = 50,
     this.colorValue = 0xFFFFFFFF,
     this.fontFamily = 'Roboto',
     this.bold = false,
@@ -126,33 +134,38 @@ class WatermarkSettings {
     this.textOutline = false,
     this.outlineColorValue = 0xFF000000,
     this.outlineWidth = 1,
-    this.textAlignment = 'left',
-    this.lineSpacing = 1.2,
+    this.textAlignment = 'right',
+    this.lineSpacing = 1.5,
 
+    // FONDO DEL TEXTO
     this.backgroundColorValue = 0xFF000000,
-    this.backgroundOpacity = 0.55,
+    this.backgroundOpacity = 0,
     this.backgroundPadding = 8,
     this.backgroundRadius = 8,
 
+    // POSICIÓN GENERAL
     this.position = 'bottomRight',
     this.margin = 16,
 
+    // ORDEN DE LOS ELEMENTOS
     this.contentOrder = const [
       'customText',
       'address',
       'coordinates',
-      'altitude',
-      'speed',
       'dateTime',
-      'compass',
-      'label',
-      'sequence',
+      'altitude',
       'accuracy',
+      'compass',
+      'sequence',
+      'label',
+      'speed',
       'note',
     ],
 
+    // CALIDAD DE FOTOGRAFÍA
     this.imageQuality = 95,
   });
+
 
   WatermarkSettings copyWith({
     bool? showDateTime,
@@ -400,14 +413,17 @@ class WatermarkSettings {
         'coordinatesFormat',
         'decimal_cardinal',
       ),
-      addressFormat: readString('addressFormat', 'full'),
+      addressFormat: readString(
+        'addressFormat',
+        'street_locality',
+      ),
 
       showMap: readBool('showMap', false),
       mapSize: readDouble('mapSize', 120),
       mapOpacity: readDouble('mapOpacity', 1),
       mapPosition: readString('mapPosition', 'topRight'),
 
-      showCustomText: readBool('showCustomText', true),
+      showCustomText: readBool('showCustomText', false),
       customText: readString('customText', ''),
 
       showLabel: readBool('showLabel', false),
@@ -429,7 +445,7 @@ class WatermarkSettings {
       logoOpacity: readDouble('logoOpacity', 1),
       logoPosition: readString('logoPosition', 'topLeft'),
 
-      fontSize: readDouble('fontSize', 16),
+      fontSize: readDouble('fontSize', 50),
       colorValue: readInt('colorValue', 0xFFFFFFFF),
       fontFamily: readString('fontFamily', 'Roboto'),
       bold: readBool('bold', false),
@@ -438,8 +454,8 @@ class WatermarkSettings {
       textOutline: readBool('textOutline', false),
       outlineColorValue: readInt('outlineColorValue', 0xFF000000),
       outlineWidth: readDouble('outlineWidth', 1),
-      textAlignment: readString('textAlignment', 'left'),
-      lineSpacing: readDouble('lineSpacing', 1.2),
+      textAlignment: readString('textAlignment', 'right'),
+      lineSpacing: readDouble('lineSpacing', 1.5),
 
       backgroundColorValue:
           readInt('backgroundColorValue', 0xFF000000),
@@ -456,13 +472,13 @@ class WatermarkSettings {
           'customText',
           'address',
           'coordinates',
-          'altitude',
-          'speed',
           'dateTime',
-          'compass',
-          'label',
-          'sequence',
+          'altitude',
           'accuracy',
+          'compass',
+          'sequence',
+          'label',
+          'speed',
           'note',
         ],
       ),
