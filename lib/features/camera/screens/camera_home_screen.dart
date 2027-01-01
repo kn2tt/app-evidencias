@@ -19,14 +19,21 @@ import '../services/watermark_composer_service.dart';
 import '../services/watermark_settings_service.dart';
 import '../services/mobile_evidence_service.dart';
 import '../services/local_evidence_store.dart';
+import '../../auth/services/mobile_auth_service.dart';
 import 'watermark_settings_screen.dart';
 
 class CameraHomeScreen extends StatefulWidget {
   final Map<String, dynamic>? mobileContext;
 
+  // Identificador de la sesión móvil actual.
+  //
+  // Cambia cuando el backend entrega un token nuevo.
+  final int sessionGeneration;
+
   const CameraHomeScreen({
     super.key,
     this.mobileContext,
+    this.sessionGeneration = 0,
   });
 
   @override
@@ -53,6 +60,9 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   final MobileEvidenceService _mobileEvidenceService =
       MobileEvidenceService();
 
+  final MobileAuthService _mobileAuthService =
+      MobileAuthService();
+
   final Set<String> _fotografiasEnviadas = {};
 
   final LocalEvidenceStore _localEvidenceStore =
@@ -60,7 +70,10 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
   final Map<String, LocalEvidenceRecord> _registrosLocales = {};
 
-  bool _cargandoGaleria = true;
+  // La galería comienza vacía en cada proceso nuevo.
+  //
+  // No se recuperan fotografías de sesiones anteriores.
+  bool _cargandoGaleria = false;
 
   static const MethodChannel _navigationChannel =
       MethodChannel('com.example.app_evidencias/navigation');
@@ -132,49 +145,42 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
     _configurarActualizacionFechaHora();
 
-    _restaurarGaleriaLocal();
+    // No llamar a _restaurarGaleriaLocal().
+    //
+    // La lista _fotografias comienza vacía y solamente
+    // recibirá fotografías tomadas durante esta ejecución
+    // de la aplicación.
 
     _cargarConfiguracionMarcaAgua();
     _inicializarCamara();
   }
 
-  Future<void> _restaurarGaleriaLocal() async {
-    try {
-      final registros = await _localEvidenceStore.load();
+  @override
+  void didUpdateWidget(covariant CameraHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
 
-      if (!mounted) return;
+    // Si cambia la generación, significa que el backend
+    // entregó un token nuevo y comenzó otra sesión móvil.
+    if (oldWidget.sessionGeneration != widget.sessionGeneration) {
+      // Limpiar las fotografías visibles.
+      _fotografias.clear();
 
-      setState(() {
-        _fotografias.clear();
-        _fotografiasEnviadas.clear();
-        _registrosLocales.clear();
+      // Limpiar las fotografías que figuraban como enviadas.
+      _fotografiasEnviadas.clear();
 
-        for (final registro in registros) {
-          _fotografias.add(XFile(registro.path));
+      // Eliminar los metadatos de la sesión anterior.
+      _registrosLocales.clear();
 
-          _registrosLocales[registro.path] = registro;
+      // Reiniciar el estado de los envíos.
+      _enviandoFotografias = false;
+      _progresoEnvio = 0;
+      _totalEnvio = 0;
 
-          if (registro.enviada) {
-            _fotografiasEnviadas.add(registro.path);
-          }
-        }
+      // Reiniciar el estado de captura.
+      _capturando = false;
 
-        _cargandoGaleria = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _cargandoGaleria = false;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No se pudo recuperar la galería local.',
-          ),
-        ),
-      );
+      // La galería está lista y vacía.
+      _cargandoGaleria = false;
     }
   }
 
@@ -884,8 +890,10 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           'de enviar al sistema.';
     } else if (_fotografias.isNotEmpty) {
       mensaje +=
-          '\n\nTus fotografías permanecerán guardadas en el teléfono '
-          'y podrás recuperarlas cuando vuelvas a abrir la aplicación.';
+          '\n\nLas fotografías de esta sesión dejarán de aparecer '
+          'cuando cierres la aplicación. '
+          'Las fotografías que ya hayas enviado permanecerán '
+          'registradas en el sistema web.';
     }
 
     final confirmar = await showDialog<bool>(
@@ -908,6 +916,13 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
     if (confirmar != true || !mounted) return;
 
+    // Revocar la sesión móvil en el backend y eliminar
+    // el token que permanece en memoria.
+    await _mobileAuthService.cerrarSesion();
+
+    if (!mounted) return;
+
+    // Cerrar la aplicación.
     await SystemNavigator.pop();
   }
 

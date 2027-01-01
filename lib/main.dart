@@ -34,6 +34,13 @@ class _EvidenciasAppState extends State<EvidenciasApp> {
   // Posteriormente lo conectaremos con CameraHomeScreen.
   Map<String, dynamic>? _mobileContext;
 
+  // Identifica cada sesión móvil nueva.
+  //
+  // Cuando el backend entrega un token nuevo, este contador
+  // aumenta y CameraHomeScreen recibe el cambio para limpiar
+  // la galería de la sesión anterior.
+  int _sessionGeneration = 0;
+
   @override
   void initState() {
     super.initState();
@@ -118,12 +125,27 @@ class _EvidenciasAppState extends State<EvidenciasApp> {
         );
       }
 
+      // El servicio identifica si el backend creó una sesión
+      // nueva o si reutilizó una sesión móvil existente.
+      final nuevaSesion =
+          resultado['nueva_sesion_movil'] == true;
+
       setState(() {
         _mobileContext = Map<String, dynamic>.from(contexto);
+
+        // Solo se incrementa cuando existe una sesión nueva.
+        //
+        // Si se reutiliza la sesión actual, no se modifica
+        // el contador y la galería permanece intacta.
+        if (nuevaSesion) {
+          _sessionGeneration++;
+        }
       });
 
       _showMessage(
-        'Sesión móvil iniciada correctamente.',
+        nuevaSesion
+            ? 'Nueva sesión móvil iniciada correctamente.'
+            : 'Sesión móvil recuperada correctamente.',
       );
     } catch (error) {
       if (!mounted) return;
@@ -176,6 +198,7 @@ class _EvidenciasAppState extends State<EvidenciasApp> {
       theme: AppTheme.lightTheme,
       home: CameraHomeScreen(
         mobileContext: _mobileContext,
+        sessionGeneration: _sessionGeneration,
       ),
     );
   }
