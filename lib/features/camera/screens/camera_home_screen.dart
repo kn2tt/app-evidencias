@@ -833,8 +833,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         content: Text(
           '¿Deseas enviar $cantidad fotografías al sistema?\n\n'
           'Ítem: ${_tituloItem ?? "Checklist"}\n\n'
-          'Las fotografías enviadas permanecerán guardadas en tu '
-          'galería local. Al terminar, regresarás al sistema web.',
+          'Al terminar podrás decidir si deseas guardar las fotografías '
+          'en la galería del dispositivo. Después regresarás al sistema web.',
         ),
         actions: [
           TextButton(
@@ -845,6 +845,58 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
             onPressed: () => Navigator.pop(context, true),
             icon: const Icon(Icons.cloud_upload_outlined),
             label: const Text('Enviar'),
+          ),
+        ],
+      ),
+    );
+
+    return confirmar == true;
+  }
+
+  Future<bool> _confirmarGuardarFotografiasEnGaleria({
+    required int cantidad,
+    required int fallidas,
+  }) async {
+    final mensaje = StringBuffer();
+
+    mensaje.writeln(
+      'Se enviaron correctamente $cantidad fotografías '
+      'al ítem "${_tituloItem ?? "Checklist"}".',
+    );
+
+    if (fallidas > 0) {
+      mensaje.writeln();
+      mensaje.writeln(
+        '$fallidas fotografías no pudieron enviarse y '
+        'permanecerán pendientes.',
+      );
+    }
+
+    mensaje.writeln();
+    mensaje.write(
+      '¿Deseas guardar las $cantidad fotografías enviadas '
+      'en la galería del dispositivo?',
+    );
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Guardar en la galería'),
+        content: Text(mensaje.toString()),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext, false);
+            },
+            child: const Text('No, regresar'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.pop(dialogContext, true);
+            },
+            icon: const Icon(Icons.photo_library_outlined),
+            label: const Text('Sí, guardar'),
           ),
         ],
       ),
@@ -936,7 +988,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
     final asignacionId = _asignacionId!;
     final itemId = _itemId!;
 
-    // Solo se envían las fotografías que todavía no se han subido.
+    // Obtener únicamente las fotografías pendientes
+    // correspondientes al ítem actual del checklist.
     final pendientes = _fotografias.where((fotografia) {
       final registro = _registrosLocales[fotografia.path];
 
@@ -949,13 +1002,15 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
     if (pendientes.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Todas las fotografías ya fueron enviadas.'),
+          content: Text(
+            'Todas las fotografías ya fueron enviadas.',
+          ),
         ),
       );
       return;
     }
 
-    // Confirmar antes de comenzar el envío.
+    // Confirmar el envío.
     final confirmar = await _confirmarEnvioFotografias(
       pendientes.length,
     );
@@ -968,9 +1023,11 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       _totalEnvio = pendientes.length;
     });
 
-    int exitosas = 0;
     int fallidas = 0;
-    bool envioCompleto = false;
+
+    // Aquí almacenamos exclusivamente las fotografías
+    // cuya subida al servidor terminó correctamente.
+    final fotografiasEnviadasCorrectamente = <XFile>[];
 
     try {
       for (final fotografia in pendientes) {
@@ -981,6 +1038,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
             rutaArchivo: fotografia.path,
           );
 
+          // Registrar el envío exitoso.
           _fotografiasEnviadas.add(fotografia.path);
 
           final registro = _registrosLocales[fotografia.path];
@@ -992,7 +1050,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
             await _guardarRegistroGaleria();
           }
 
-          exitosas++;
+          fotografiasEnviadasCorrectamente.add(fotografia);
         } catch (_) {
           fallidas++;
         }
@@ -1002,42 +1060,6 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         setState(() {
           _progresoEnvio++;
         });
-      }
-
-      if (!mounted) return;
-
-      if (fallidas == 0) {
-        envioCompleto = true;
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Se enviaron correctamente $exitosas fotografías. '
-              'Regresando al sistema...',
-            ),
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      } else if (exitosas == 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'No se pudo enviar ninguna fotografía. '
-              'Puedes intentarlo nuevamente.',
-            ),
-            duration: Duration(seconds: 5),
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Se enviaron $exitosas fotografías. '
-              '$fallidas quedaron pendientes de envío.',
-            ),
-            duration: const Duration(seconds: 5),
-          ),
-        );
       }
     } finally {
       if (mounted) {
@@ -1049,30 +1071,113 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       }
     }
 
-    // Si todas se enviaron correctamente,
-    // regresar al sistema web sin destruir la aplicación.
-    if (envioCompleto) {
-      await Future.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
 
-      if (!mounted) return;
+    // Si ninguna fotografía pudo enviarse,
+    // permanecemos en la aplicación para permitir reintentar.
+    if (fotografiasEnviadasCorrectamente.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo enviar ninguna fotografía. '
+            'Puedes intentarlo nuevamente.',
+          ),
+          duration: Duration(seconds: 5),
+        ),
+      );
 
+      return;
+    }
+
+    // Preguntar si desea guardar en la galería del teléfono
+    // únicamente las fotografías que se enviaron correctamente.
+    final guardarEnGaleria =
+        await _confirmarGuardarFotografiasEnGaleria(
+      cantidad: fotografiasEnviadasCorrectamente.length,
+      fallidas: fallidas,
+    );
+
+    if (!mounted) return;
+
+    // Si el usuario acepta, copiar las fotografías al álbum
+    // multimedia del dispositivo.
+    if (guardarEnGaleria) {
       try {
-        await _navigationChannel.invokeMethod<bool>(
-          'moveTaskToBack',
+        final cantidadGuardada =
+            await _gallerySaveService.guardarTodas(
+          fotografiasEnviadasCorrectamente
+              .map((fotografia) => fotografia.path)
+              .toList(),
+        );
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              cantidadGuardada > 0
+                  ? 'Se guardaron $cantidadGuardada fotografías '
+                      'en la galería del dispositivo.'
+                  : 'Las fotografías ya estaban guardadas '
+                      'en la galería del dispositivo.',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+
+        await Future.delayed(
+          const Duration(milliseconds: 1500),
         );
       } catch (e) {
         if (!mounted) return;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+        // Informar del error, pero permitir continuar
+        // al sistema web sin bloquear el regreso.
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('No se pudieron guardar las fotografías'),
             content: Text(
-              'No se pudo regresar al sistema web. '
-              'La aplicación permanece abierta.',
+              'Las evidencias ya fueron enviadas correctamente '
+              'al sistema web, pero ocurrió un problema al guardarlas '
+              'en la galería del dispositivo.\n\n'
+              'Detalle: $e',
             ),
-            duration: Duration(seconds: 4),
+            actions: [
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                },
+                child: const Text('Continuar'),
+              ),
+            ],
           ),
         );
+
+        if (!mounted) return;
       }
+    }
+
+    // IMPORTANTE:
+    // Tanto si el usuario acepta como si rechaza guardar
+    // las fotografías, regresamos al sistema web.
+    try {
+      await _navigationChannel.invokeMethod<bool>(
+        'moveTaskToBack',
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo regresar al sistema web. '
+            'La aplicación permanece abierta.',
+          ),
+          duration: Duration(seconds: 4),
+        ),
+      );
     }
   }
 

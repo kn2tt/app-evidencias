@@ -25,7 +25,7 @@ class GallerySaveService {
       filePath: imagePath,
       fileName: nombreArchivo,
       albumPath: _albumPath,
-      skipIfExists: false,
+      skipIfExists: true,
     );
 
     if (!resultado.isSuccess) {
@@ -68,7 +68,7 @@ class GallerySaveService {
 
     final resultado = await SaverGallery.saveFiles(
       archivos,
-      skipIfExists: false,
+      skipIfExists: true,
     );
 
     if (!resultado.isSuccess) {
