@@ -18,6 +18,7 @@ import '../services/gallery_save_service.dart';
 import '../services/watermark_composer_service.dart';
 import '../services/watermark_settings_service.dart';
 import '../services/mobile_evidence_service.dart';
+import '../services/local_evidence_store.dart';
 import 'watermark_settings_screen.dart';
 
 class CameraHomeScreen extends StatefulWidget {
@@ -54,8 +55,15 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
   final Set<String> _fotografiasEnviadas = {};
 
+  final LocalEvidenceStore _localEvidenceStore =
+      LocalEvidenceStore();
+
+  final Map<String, LocalEvidenceRecord> _registrosLocales = {};
+
+  bool _cargandoGaleria = true;
+
   static const MethodChannel _navigationChannel =
-    MethodChannel('com.example.app_evidencias/navigation');
+      MethodChannel('com.example.app_evidencias/navigation');
 
   bool _enviandoFotografias = false;
   int _progresoEnvio = 0;
@@ -124,8 +132,59 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
     _configurarActualizacionFechaHora();
 
+    _restaurarGaleriaLocal();
+
     _cargarConfiguracionMarcaAgua();
     _inicializarCamara();
+  }
+
+  Future<void> _restaurarGaleriaLocal() async {
+    try {
+      final registros = await _localEvidenceStore.load();
+
+      if (!mounted) return;
+
+      setState(() {
+        _fotografias.clear();
+        _fotografiasEnviadas.clear();
+        _registrosLocales.clear();
+
+        for (final registro in registros) {
+          _fotografias.add(XFile(registro.path));
+
+          _registrosLocales[registro.path] = registro;
+
+          if (registro.enviada) {
+            _fotografiasEnviadas.add(registro.path);
+          }
+        }
+
+        _cargandoGaleria = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _cargandoGaleria = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo recuperar la galería local.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _guardarRegistroGaleria() async {
+    await _localEvidenceStore.save(
+      _fotografias
+          .map((fotografia) => _registrosLocales[fotografia.path])
+          .whereType<LocalEvidenceRecord>()
+          .toList(),
+    );
   }
 
   // ---------------------------------------------------------
@@ -522,7 +581,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   Future<void> _tomarFotografia() async {
     final controller = _controller;
 
-    if (controller == null ||
+    if (_cargandoGaleria ||
+        controller == null ||
         !controller.value.isInitialized ||
         _capturando) {
       return;
@@ -592,12 +652,28 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
       if (!mounted) return;
 
-      // 5. Agregar la fotografía procesada a la galería.
+      // 5. Registrar la fotografía con el contexto
+      // que estaba activo exactamente al capturarla.
+      final nuevaFotografia = XFile(fotografiaProcesada.path);
+
+      final registro = LocalEvidenceRecord(
+        path: fotografiaProcesada.path,
+        asignacionId: _asignacionId,
+        itemId: _itemId,
+        tituloItem: _tituloItem,
+        enviada: false,
+        capturedAt: DateTime.now().microsecondsSinceEpoch,
+      );
+
       setState(() {
-        _fotografias.add(
-          XFile(fotografiaProcesada.path),
-        );
+        _fotografias.add(nuevaFotografia);
+
+        _registrosLocales[nuevaFotografia.path] = registro;
       });
+
+      await _guardarRegistroGaleria();
+
+      if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -751,8 +827,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
         content: Text(
           '¿Deseas enviar $cantidad fotografías al sistema?\n\n'
           'Ítem: ${_tituloItem ?? "Checklist"}\n\n'
-          'Una vez completado el envío, la aplicación se cerrará '
-          'y regresarás al sistema web.',
+          'Las fotografías enviadas permanecerán guardadas en tu '
+          'galería local. Al terminar, regresarás al sistema web.',
         ),
         actions: [
           TextButton(
@@ -778,10 +854,21 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
   }
 
   int get _fotografiasPendientes {
-    return _fotografias.where(
-      (fotografia) =>
-          !_fotografiasEnviadas.contains(fotografia.path),
-    ).length;
+    final asignacionId = _asignacionId;
+    final itemId = _itemId;
+
+    if (asignacionId == null || itemId == null) {
+      return 0;
+    }
+
+    return _fotografias.where((fotografia) {
+      final registro = _registrosLocales[fotografia.path];
+
+      return registro != null &&
+          !registro.enviada &&
+          registro.asignacionId == asignacionId &&
+          registro.itemId == itemId;
+    }).length;
   }
 
   Future<void> _confirmarSalida() async {
@@ -797,8 +884,8 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           'de enviar al sistema.';
     } else if (_fotografias.isNotEmpty) {
       mensaje +=
-          '\n\nLas fotografías capturadas dejarán de estar disponibles '
-          'en esta sesión.';
+          '\n\nTus fotografías permanecerán guardadas en el teléfono '
+          'y podrás recuperarlas cuando vuelvas a abrir la aplicación.';
     }
 
     final confirmar = await showDialog<bool>(
@@ -835,12 +922,14 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
     final itemId = _itemId!;
 
     // Solo se envían las fotografías que todavía no se han subido.
-    final pendientes = _fotografias
-        .where(
-          (fotografia) =>
-              !_fotografiasEnviadas.contains(fotografia.path),
-        )
-        .toList();
+    final pendientes = _fotografias.where((fotografia) {
+      final registro = _registrosLocales[fotografia.path];
+
+      return registro != null &&
+          !registro.enviada &&
+          registro.asignacionId == asignacionId &&
+          registro.itemId == itemId;
+    }).toList();
 
     if (pendientes.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -878,6 +967,16 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
           );
 
           _fotografiasEnviadas.add(fotografia.path);
+
+          final registro = _registrosLocales[fotografia.path];
+
+          if (registro != null) {
+            _registrosLocales[fotografia.path] =
+                registro.copyWith(enviada: true);
+
+            await _guardarRegistroGaleria();
+          }
+
           exitosas++;
         } catch (_) {
           fallidas++;
@@ -1108,11 +1207,33 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
       return;
     }
 
-    setState(() {
-      final fotografiaEliminada = _fotografias.removeAt(indice);
+    final fotografiaEliminada = _fotografias[indice];
 
-      _fotografiasEnviadas.remove(fotografiaEliminada.path);
-    });
+    try {
+      final archivo = File(fotografiaEliminada.path);
+
+      if (await archivo.exists()) {
+        await archivo.delete();
+      }
+
+      setState(() {
+        _fotografias.removeAt(indice);
+        _fotografiasEnviadas.remove(fotografiaEliminada.path);
+        _registrosLocales.remove(fotografiaEliminada.path);
+      });
+
+      await _guardarRegistroGaleria();
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo eliminar la fotografía.',
+          ),
+        ),
+      );
+    }
   }
 
   void _abrirFotografia(int indice) {
@@ -2077,7 +2198,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
           // BOTÓN PARA ENVIAR FOTOGRAFÍAS AL SISTEMA WEB
           if (_puedeEnviarFotografias &&
-              _fotografias.isNotEmpty) ...[
+              _fotografiasPendientes > 0) ...[
             const SizedBox(height: 16),
 
             if (_tituloItem != null)
@@ -2228,7 +2349,7 @@ class _CameraHomeScreenState extends State<CameraHomeScreen> {
 
             // ENVIAR FOTOGRAFÍAS AL SISTEMA WEB
             if (_puedeEnviarFotografias &&
-                _fotografias.isNotEmpty)
+                _fotografiasPendientes > 0)
               Tooltip(
                 message: _enviandoFotografias
                     ? 'Enviando $_progresoEnvio/$_totalEnvio'
